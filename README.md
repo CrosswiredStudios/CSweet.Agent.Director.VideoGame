@@ -1,6 +1,6 @@
-# Director 0.15.5
+# Director 0.15.6
 
-Marcus uses tracked delegation to send an approved incident correction to the current owner of the affected work. [Release notes](releases/0.15.5.md)
+When Marcus's project identity or baseline document review comes back malformed, he tells the model exactly what was wrong and asks once for a corrected answer. [Release notes](releases/0.15.6.md)
 
 Run `dotnet test -c Release --filter Category=AgentHarness` from the repository root to exercise the Director's review of a Producer pitch. The cases cover an owner decision about licensed audio and rejection of a mismatched brief hash. They use a scripted model and platform through the packed `CSweet.Agent.Testing` host. Standalone restore requires a feed containing both `CSweet.Agent.SDK` and `CSweet.Agent.Testing` 5.46.1. [Pilot measurements](docs/pitch-review-harness-pilot.md) · [Release notes](releases/0.14.3.md)
 

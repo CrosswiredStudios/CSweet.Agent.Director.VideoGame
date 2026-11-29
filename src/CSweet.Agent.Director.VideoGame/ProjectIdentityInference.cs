@@ -56,28 +56,27 @@ public sealed partial class VideoGameDirectorAgent
                     acceptedVision = vision.Markdown
                 }, ProjectApprovalJson))
             ];
-            for (var generation = 0; generation < 2; generation++)
+            try
             {
-                var response = await client.GetResponseAsync(messages, new ChatOptions {
-                    Temperature = 0, MaxOutputTokens = ResolvePitchOutputTokens(Settings)
-                }, token);
-                try
-                {
-                    var raw = response.Text.Trim().Trim('`');
-                    if (raw.StartsWith("json", StringComparison.OrdinalIgnoreCase)) raw = raw[4..].Trim();
-                    var identity = JsonSerializer.Deserialize<InferredGameProject>(raw, ProjectApprovalJson);
-                    if (identity is not null && ValidProjectIdentity(identity))
-                        return new ProjectIdentityInferenceResult(identity with {
-                            Title = identity.Title.Trim(), Description = identity.Description.Trim()
-                        }, null);
-                }
-                catch (JsonException) { /* One bounded correction follows without starting a proposal. */ }
-                messages.Add(new(ChatRole.Assistant, response.Text));
-                messages.Add(new(ChatRole.User, "Return only {\"title\":\"actual game name\",\"description\":\"player-facing marketing blurb\"}. Both must be nonempty plain-text strings within the stated limits, without line breaks. Remove document labels from the title. Lead the blurb with the hook and player appeal, with promises grounded in the accepted game."));
+                // One correction, which names each problem, follows an invalid reply without starting a proposal.
+                var identity = await AgentModelJson.ReadAsync(client, messages,
+                    new AgentModelJsonRequest<InferredGameProject>("project title and description")
+                    {
+                        CorrectionLimit = 1,
+                        Schema = AgentModelJson.SchemaFor<InferredGameProject>(ProjectApprovalJson),
+                        SerializerOptions = ProjectApprovalJson,
+                        Options = new ChatOptions { Temperature = 0, MaxOutputTokens = ResolvePitchOutputTokens(Settings) },
+                        Normalize = NormalizeProjectIdentity
+                    }, token);
+                return new ProjectIdentityInferenceResult(identity, null);
             }
-            return new ProjectIdentityInferenceResult(null,
-                "The Video Game Director could not infer a valid project title and description after one correction. " +
-                "No project proposal was started. Review the model output/configuration before retrying.");
+            catch (AgentModelJsonException error)
+            {
+                return new ProjectIdentityInferenceResult(null,
+                    "The Video Game Director could not infer a valid project title and description after one correction. " +
+                    "No project proposal was started. Review the model output/configuration before retrying. Last problem: " +
+                    error.Problem);
+            }
         }, token);
         if (result.Identity is null) throw new InvalidOperationException(result.Error);
         // Persist before starting coordination. Concurrent/replayed deliveries use the saved winner.
@@ -88,14 +87,34 @@ public sealed partial class VideoGameDirectorAgent
     private static InferredGameProject RequireProjectIdentity(InferredGameProject identity) =>
         ValidProjectIdentity(identity) ? identity : throw new InvalidOperationException("The saved project identity is invalid.");
 
-    private static bool ValidProjectIdentity(InferredGameProject identity)
+    private static bool ValidProjectIdentity(InferredGameProject identity) => ProjectIdentityProblems(identity).Count == 0;
+
+    // Problems go back to the model verbatim, so each names the field and the rule it broke.
+    private static InferredGameProject NormalizeProjectIdentity(InferredGameProject identity)
     {
-        static bool Text(string? value, int maximum) => !string.IsNullOrWhiteSpace(value) &&
-            value.Trim().Length <= maximum && !value.Any(char.IsControl) &&
-            !value.TrimStart().StartsWith("#", StringComparison.Ordinal) && !value.Contains('`');
-        if (!Text(identity.Title, 240) || !Text(identity.Description, 1000)) return false;
+        var problems = ProjectIdentityProblems(identity);
+        if (problems.Count > 0) throw new AgentModelJsonException(string.Join("; ", problems));
+        return identity with { Title = identity.Title.Trim(), Description = identity.Description.Trim() };
+    }
+
+    private static List<string> ProjectIdentityProblems(InferredGameProject identity)
+    {
+        var problems = new List<string>();
+        static void Text(List<string> problems, string field, string? value, int maximum)
+        {
+            if (string.IsNullOrWhiteSpace(value)) { problems.Add($"{field} must be a nonempty string"); return; }
+            if (value.Trim().Length > maximum) problems.Add($"{field} must be at most {maximum} characters");
+            if (value.Any(char.IsControl)) problems.Add($"{field} must be plain text on one line, without line breaks");
+            if (value.TrimStart().StartsWith("#", StringComparison.Ordinal)) problems.Add($"{field} must not be a markdown heading");
+            if (value.Contains('`')) problems.Add($"{field} must not contain backticks");
+        }
+        Text(problems, "title", identity.Title, 240);
+        Text(problems, "description", identity.Description, 1000);
         const string label = @"(?:game\s+pitch|pitch\s+document|creative\s+brief|game\s+design\s+document)";
-        return !Regex.IsMatch(identity.Title.Trim(), $@"(?:^|\s+[—–-]\s+|:\s*){label}(?:\s+v?\d+(?:\.\d+)*)?$",
-            RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+        if (!string.IsNullOrWhiteSpace(identity.Title) &&
+            Regex.IsMatch(identity.Title.Trim(), $@"(?:^|\s+[—–-]\s+|:\s*){label}(?:\s+v?\d+(?:\.\d+)*)?$",
+                RegexOptions.IgnoreCase | RegexOptions.CultureInvariant))
+            problems.Add("title must be the game's name, without a document label such as Game Pitch or Creative Brief");
+        return problems;
     }
 }

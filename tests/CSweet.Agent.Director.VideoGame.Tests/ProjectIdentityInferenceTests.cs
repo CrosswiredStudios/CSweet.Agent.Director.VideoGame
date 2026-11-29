@@ -76,6 +76,30 @@ public sealed class ProjectIdentityInferenceTests
     }
 
     [Theory]
+    [InlineData("{\"title\":\"RESONANCE — Game Pitch\",\"description\":\"Musical arcade game.\"}", "title must be the game's name")]
+    [InlineData("{\"title\":\"RESONANCE\"}", "description must be a nonempty string")]
+    [InlineData("{\"title\":\"RESONANCE\\nGame Pitch\",\"description\":\"Musical arcade game.\"}", "title must be plain text on one line")]
+    [InlineData("{\"title\":\"`RESONANCE`\",\"description\":\"# Musical arcade game.\"}", "description must not be a markdown heading")]
+    public async Task CorrectionNamesTheProblemWithThePreviousAnswer(string invalid, string problem)
+    {
+        var journey = await Journey.CreateAsync(invalid, JsonSerializer.Serialize(new { title = "RESONANCE", description = Description }));
+        await journey.Agent.InferProjectIdentityAsync(journey.Vision, journey.Context, default);
+        var correction = journey.ModelRequests[1].GetProperty("messages");
+        Assert.Equal(invalid, correction[correction.GetArrayLength() - 2].GetProperty("text").GetString());
+        Assert.Contains(problem, correction[correction.GetArrayLength() - 1].GetProperty("text").GetString());
+    }
+
+    [Fact]
+    public async Task ExhaustedCorrectionReportsTheLastProblem()
+    {
+        var invalid = JsonSerializer.Serialize(new { title = new string('A', 241), description = Description });
+        var journey = await Journey.CreateAsync(invalid, invalid);
+        var error = await Assert.ThrowsAsync<InvalidOperationException>(() => journey.Agent.InferProjectIdentityAsync(journey.Vision, journey.Context, default));
+        Assert.Contains("No project proposal was started", error.Message);
+        Assert.Contains("Last problem: title must be at most 240 characters", error.Message);
+    }
+
+    [Theory]
     [InlineData(true)]
     [InlineData(false)]
     public async Task OversizedFieldsAreRejected(bool oversizedTitle)

@@ -35,7 +35,7 @@ public sealed partial class VideoGameDirectorAgent : CSweetManagerAgentBase
     ];
 
     public override string AgentId => "com.csweet.video-game-director";
-    public override string Version => "0.15.5";
+    public override string Version => "0.15.6";
 
     protected override AgentConfigurationBuilder Configure(AgentConfigurationBuilder builder) => builder
         .LlmProvider("llmProviderId", "LLM provider", required: true,
@@ -2589,27 +2589,57 @@ public sealed partial class VideoGameDirectorAgent : CSweetManagerAgentBase
                     "Configure the Video Game Director model and resubmit the exact revision.")]);
         var client = context.CreateChatClient(new AgentLlmSelection(provider, Settings.GetString("llmModel"),
             new AgentLlmInvocationContext(InvocationKind: "creative-artifact-review")));
-        var response = await context.Platform.Calendar.GetResponseAsync(client, [
+        // Same calendar-aware tool loop as Calendar.GetResponseAsync, with one correction that names the problem.
+        var reviewer = new FunctionInvokingChatClient(client) { MaximumIterationsPerRequest = 12 };
+        var options = await context.Platform.Calendar.WithToolsAsync(new ChatOptions(), cancellationToken);
+        List<ChatMessage> messages = [
             new ChatMessage(ChatRole.System,
                 "You are the Video Game Director checking an exact baseline document against the CEO-approved scope and constraints. Do not replace specialist creative, technical or QA judgment. Return only JSON with keys disposition, summary, and findings. disposition must be accepted, accepted-with-findings, changes-required, or rejected. Each finding must have code, section, severity (Info, Minor, Major, Critical), blocking, summary, and requiredFollowUp. Judge alignment with the approved scope, platforms, budget, non-goals and success criteria. Verify accountable owners and explicitly recorded dependencies. Creative quality, architecture, implementation correctness and QA certification remain with their respective reviewers. Never accept placeholders or generic boilerplate."),
             new ChatMessage(ChatRole.User,
                 $"Required document type: {requiredDocumentType}\nActual type: {document.DocumentType}\nExact SHA-256: {revision.ContentSha256}\n\nAccepted vision:\n{state.AcceptedVision?.Markdown}\n\nSubmitted document:\n{revision.Content}")
-        ], cancellationToken: cancellationToken);
+        ];
         try
         {
-            var json = ExtractJsonObject(response.Text ?? string.Empty);
-            return JsonSerializer.Deserialize<SemanticArtifactReview>(json,
-                       new JsonSerializerOptions(JsonSerializerDefaults.Web))
-                   ?? throw new JsonException("Empty semantic review.");
+            return await AgentModelJson.ReadAsync(reviewer, messages,
+                new AgentModelJsonRequest<SemanticArtifactReview>("baseline document review")
+                {
+                    CorrectionLimit = 1,
+                    Schema = AgentModelJson.SchemaFor<SemanticArtifactReview>(),
+                    Options = options,
+                    Normalize = NormalizeSemanticReview
+                }, cancellationToken);
         }
-        catch (JsonException)
+        catch (AgentModelJsonException error)
         {
             return new SemanticArtifactReview("changes-required",
                 "The semantic-review response was not valid structured evidence.",
                 [new("invalid-review-evidence", "whole-document", "Critical", true,
-                    "The model did not produce a valid structured review, so this revision cannot be accepted.",
+                    "The model did not produce a valid structured review after one correction, so this revision cannot be accepted. " +
+                    "Last problem: " + error.Problem,
                     "Retry semantic review against the same exact revision.")]);
         }
+    }
+
+    // Disposition and severity are settled conservatively later (an unknown value counts as changes-required or
+    // Critical, and a blocking finding outweighs acceptance), so only missing content goes back to the model.
+    internal static SemanticArtifactReview NormalizeSemanticReview(SemanticArtifactReview review)
+    {
+        var problems = new List<string>();
+        if (string.IsNullOrWhiteSpace(review.Disposition)) problems.Add("disposition is required");
+        if (string.IsNullOrWhiteSpace(review.Summary)) problems.Add("summary is required");
+        if (review.Findings is null) problems.Add("findings must be an array; use [] when there are none");
+        else
+            for (var index = 0; index < review.Findings.Count; index++)
+            {
+                var finding = review.Findings[index];
+                if (finding is null) { problems.Add($"finding {index + 1} is empty"); continue; }
+                if (string.IsNullOrWhiteSpace(finding.Code) || string.IsNullOrWhiteSpace(finding.Summary))
+                    problems.Add($"finding {index + 1} needs a code and a summary");
+                if (finding.Blocking && string.IsNullOrWhiteSpace(finding.RequiredFollowUp))
+                    problems.Add($"finding {index + 1} is blocking, so it needs requiredFollowUp");
+            }
+        if (problems.Count > 0) throw new AgentModelJsonException(string.Join("; ", problems));
+        return review;
     }
 
     internal static IReadOnlyList<SemanticArtifactFinding> DeterministicArtifactFindings(string content)
@@ -2628,14 +2658,6 @@ public sealed partial class VideoGameDirectorAgent : CSweetManagerAgentBase
                 "The document has no inspectable section structure.",
                 "Organize the artifact into named sections with decisions, owners, dependencies, risks, and verification evidence."));
         return deterministicFindings;
-    }
-
-    private static string ExtractJsonObject(string value)
-    {
-        var first = value.IndexOf('{');
-        var last = value.LastIndexOf('}');
-        if (first < 0 || last <= first) throw new JsonException("No JSON object was returned.");
-        return value[first..(last + 1)];
     }
 
     private static string NormalizeArtifactDisposition(string value, IReadOnlyList<ReviewFinding> findings)
