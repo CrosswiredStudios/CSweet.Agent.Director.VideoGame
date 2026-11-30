@@ -35,7 +35,7 @@ public sealed partial class VideoGameDirectorAgent : CSweetManagerAgentBase
     ];
 
     public override string AgentId => "com.csweet.video-game-director";
-    public override string Version => "0.15.6";
+    public override string Version => "0.16.0";
 
     protected override AgentConfigurationBuilder Configure(AgentConfigurationBuilder builder) => builder
         .LlmProvider("llmProviderId", "LLM provider", required: true,
@@ -295,6 +295,8 @@ public sealed partial class VideoGameDirectorAgent : CSweetManagerAgentBase
         AgentRuntimeContext context,
         CancellationToken cancellationToken)
     {
+        if (review.Reason is AgentAttentionReasons.Startup or AgentAttentionReasons.Recovered or AgentAttentionReasons.Periodic)
+            await RecoverDemoFeedbackAsync(context, cancellationToken);
         await RecoverCreativeReviewParentsAsync(context, cancellationToken);
         await ContinueDirectorOnboardingAsync(context, cancellationToken);
         var reporting = await context.Platform.ReadOperatingStateAsync<ReportingPreferences>(ReportingKey, cancellationToken);
@@ -456,6 +458,8 @@ public sealed partial class VideoGameDirectorAgent : CSweetManagerAgentBase
         AgentRuntimeContext context,
         CancellationToken cancellationToken)
     {
+        if (request.Transcript.LastOrDefault()?.Artifact?.Type is "video-game.demo.nomination.v1" or "video-game.demo.assessed.v1")
+            return await ReceivePlayableDemoAsync(request, context, cancellationToken);
         await WakeBlockedCollaborationCardAsync(request.SessionId, context, cancellationToken);
         if (request.Transcript.LastOrDefault(x => x.Artifact is not null)?.Artifact?.Type == "platform.resource.requested.v1")
             return await ReceiveResourceRequestAsync(request, context, cancellationToken);
@@ -479,6 +483,7 @@ public sealed partial class VideoGameDirectorAgent : CSweetManagerAgentBase
             if (!current.State.SubordinateReports.Any(r => r.CycleId == report.CycleId && r.ReporterOrganizationUserId == summary.SpeakerOrganizationUserId))
                 await SaveStateAsync(current.State with { SubordinateReports = [.. current.State.SubordinateReports, report] }, current.Revision,
                     request.SessionId, "sprint-report:" + report.CycleId.ToString("N"), context, cancellationToken);
+            await ReportMilestoneChangesAsync(context, cancellationToken);
             return AgentCoordinationTurnResult.Completed("Sprint assessment retained for CEO reporting.",
                 new("video-game.sprint.review-received.v1", "1.0", summary.Artifact.Key, 1, true, JsonSerializer.SerializeToElement(new { report.CycleId })));
         }
@@ -627,6 +632,8 @@ public sealed partial class VideoGameDirectorAgent : CSweetManagerAgentBase
         CancellationToken cancellationToken)
     {
         await using var stream = context.CreateTurnStream(incoming.ConversationId, incoming.TurnId, incoming.Attempt);
+        if (IsAuthoritativeManager(incoming, context.Identity) &&
+            await HandlePlayableReplyAsync(incoming, conversationId, stream, context, cancellationToken)) return;
         if (incoming.WorkContext?.WorkstreamId is { } notificationWorkstream &&
             PlanningDecisionNotificationId(ExtractCurrentMessage(incoming.Message)) is { } notificationId)
         {

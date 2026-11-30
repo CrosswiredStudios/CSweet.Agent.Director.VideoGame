@@ -36,7 +36,20 @@ public sealed partial class VideoGameDirectorAgent
         }
         // A material change is explicitly human-gated. The platform supplies its
         // owner card; an extra direct message would duplicate that request.
-        if (decision.AuthorityRuleKey == "material-strategy-change") return;
+        if (decision.AuthorityRuleKey == "material-strategy-change")
+        {
+            if (decision.RequestedByOrganizationUserId is Guid requester && requester == current.State.ProducerEmployeeId &&
+                decision.TypeData is { ValueKind: JsonValueKind.Object } data &&
+                data.TryGetProperty("Kind", out var kind) && kind.GetString() == "game-demo-scope.v1" &&
+                decision.Evidence.Any(e => e.Kind == "board" && e.ResourceId == current.State.BoardId) &&
+                (await context.Platform.Work.ListBoardsAsync(cancellationToken: token)).Any(b => b.Id == current.State.BoardId &&
+                    b.WorkstreamId == decision.WorkstreamId && b.TeamId == current.State.TeamId && !b.IsArchived && b.ManagerOrganizationUserId == requester))
+                await context.Platform.RequestDecisionAsync(new(decision.WorkstreamId, decision.TypeKey, decision.Summary,
+                    decision.AuthorityRuleKey, decision.Options, decision.RecommendedOptionId, decision.Evidence, decision.DueAt,
+                    decision.Options.First(o => o.Id == decision.RecommendedOptionId).Impact ?? decision.Summary,
+                    decision.Id, $"demo-owner-review:{decision.Id:N}", decision.TypeData), token);
+            return;
+        }
         var notice = PlanningDecisionNotice(decision, context.BusinessId);
         if (notice is null || !Guid.TryParse(context.Identity?.ManagerEmployeeId, out var manager)) return;
         await context.Platform.Communication.SendDirectMessageAsync(manager, notice,
