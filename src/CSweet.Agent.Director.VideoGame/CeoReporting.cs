@@ -209,6 +209,16 @@ public sealed partial class VideoGameDirectorAgent
         }
         await context.Platform.Communication.SendMessageAsync(preferences.ConversationId,
             preferences.Format == "Documents" ? link! : preferences.Format == "Both" ? "The portfolio report covers current phases, approval status, latest team evidence, risks and decisions.\n\n" + link : markdown, key + ":message", token);
+        if (Guid.TryParse(context.Identity?.ManagerEmployeeId, out var ceo))
+        {
+            var demos = (await context.Platform.ReadOperatingStateAsync<DemoConversation>(DemoConversationKey(ceo), token))?.Payload;
+            if (demos is { Hold: false })
+                foreach (var group in demos.Invitations.Where(i => i.Chat == preferences.ConversationId && i.Recipient == ceo).GroupBy(i => i.Demo.ProjectId))
+                {
+                    var candidate = group.OrderByDescending(i => i.CandidateAt).ThenByDescending(i => i.Demo.BuildId).First();
+                    if (await DemoStillPlayableAsync(candidate.Demo, context, token)) await SendDemoAsync(candidate, demos, context, token);
+                }
+        }
     }
 
     private async Task ReportMilestoneChangesAsync(AgentRuntimeContext context, CancellationToken token)
