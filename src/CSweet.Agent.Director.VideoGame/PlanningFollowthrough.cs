@@ -102,10 +102,13 @@ public sealed partial class VideoGameDirectorAgent
     internal static CompletedPlanningEvidence? VerifiedPlanningEvidence(WorkItem item, WorkItemExecutionResponse execution)
     {
         if (item.Status != "Completed" || execution.Status != "Completed" || execution.WorkItemId != item.Id || item.Delivery is not { } delivery) return null;
-        var quality = execution.Stages.SingleOrDefault(x => x.StageKey == "quality" && x.Status == "Completed");
-        var integration = execution.Stages.SingleOrDefault(x => x.StageKey == "task-integration" && x.Status == "Completed");
+        // Each rework traversal retains its own stages, including rejected QA and integration conflicts.
+        var current = execution.Stages.Where(x => x.Traversal == execution.Traversal);
+        var quality = current.SingleOrDefault(x => x.StageKey == "quality" && x.Status == "Completed");
+        var integration = current.SingleOrDefault(x => x.StageKey == "task-integration" && x.Status == "Completed");
         if (quality?.LatestOutcome is not { Disposition: WorkExecutionDispositions.Completed, OutcomeCode: "passed" } outcome ||
-            integration?.LatestOutcome?.Output is not { ValueKind: JsonValueKind.Object } integrated ||
+            integration?.LatestOutcome is not { Disposition: WorkExecutionDispositions.Completed, OutcomeCode: "merged",
+                Output: { ValueKind: JsonValueKind.Object } integrated } ||
             !integrated.TryGetProperty("mergeCommitSha", out var merge) || merge.ValueKind != JsonValueKind.String) return null;
         var authors = execution.Stages.Where(x => x.StageKey is "specialist-execution" or "development").ToArray();
         if (quality.AgentInstallationId is null || authors.Length == 0 || authors.Any(x => x.AgentInstallationId == quality.AgentInstallationId)) return null;

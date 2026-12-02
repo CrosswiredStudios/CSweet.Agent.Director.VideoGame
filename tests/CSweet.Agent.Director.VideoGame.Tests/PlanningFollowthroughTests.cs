@@ -1,6 +1,7 @@
 using System.Reflection;
 using System.Text.Json;
 using CSweet.Agent.SDK;
+using CSweet.Agent.Testing;
 using CSweet.WorkManagement.Contracts;
 
 namespace CSweet.Agent.Director.VideoGame.Tests;
@@ -77,6 +78,57 @@ public sealed class PlanningFollowthroughTests
         Assert.Equal("continue-current-plan", j.Decision.SelectedOptionId); Assert.Equal(1, j.Decisions);
         Assert.True(Complete(await j.Agent.HandlePlanningFollowthroughAsync(todo, j.Runtime.CreateContext(), default)));
         Assert.Equal(1, j.Decisions); Assert.Equal(1, j.Models);
+    }
+
+    [Theory, Trait("Category", "AgentHarness")]
+    [InlineData("recovered")]
+    [InlineData("retry")]
+    [InlineData("repeated")]
+    public async Task Reworked_QA_ticket_records_current_direction_and_completes_Marcus_followup(string scenario)
+    {
+        var j = new Journey();
+        var stages = j.Execution.Stages;
+        var quality = stages[2] with { Traversal = 1, AssignmentRevision = 4, MaximumAttempts = 3 };
+        var integration = stages[1] with { Traversal = 1 };
+        var reportError = JsonSerializer.SerializeToElement(new { qaProcessingError = "No QA verdict was accepted." });
+        if (scenario != "recovered")
+        {
+            j.Item = j.Item with { Status = "Blocked" };
+            quality = quality with { Status = "Blocked", AttemptCount = scenario == "retry" ? 1 : 2,
+                LatestOutcome = quality.LatestOutcome! with { Disposition = "Blocked", OutcomeCode = "blocked", Output = reportError } };
+        }
+        j.Execution = j.Execution with { Traversal = 1, Status = j.Item.Status,
+            CurrentStageKey = scenario == "recovered" ? "done" : "quality",
+            Stages = [quality, integration, stages[0], stages[2] with { Id = Guid.NewGuid(),
+                LatestOutcome = stages[2].LatestOutcome! with { OutcomeCode = "failed" } }, stages[1]] };
+        var observation = new { WorkItemId = j.Item.Id, quality.Id, LastOutcomeCode = "blocked",
+            LastSummary = "C-Sweet QA report validation exhausted three corrections. No QA verdict was accepted." };
+        var facts = scenario == "recovered"
+            ? JsonSerializer.SerializeToElement(new { items = new[] { new { j.Item.Id } }, observations = new[] { observation } })
+            : JsonSerializer.SerializeToElement(new { boardId = j.Board, workItemId = j.Item.Id, stageId = quality.Id,
+                latestOutcome = new { output = reportError } });
+        j.Decision = j.Decision with { Options = [new("provide-direction", "Give different direction", null)],
+            TypeData = JsonSerializer.SerializeToElement(new { contract = RequirementDecisions.Contract, facts }) };
+        var card = j.Todo() with { OwnerOrganizationUserId = Guid.NewGuid(), BoardId = Guid.NewGuid(), Revision = 2 };
+        var wake = new PersonalTodoAvailableEvent(card.OwnerOrganizationUserId, card.BoardId, card.Id);
+        var eventId = Guid.NewGuid();
+        var completions = new List<Guid>();
+        j.Runtime.RegisterCapability<ClaimPersonalTodoItemRequest, PersonalTodoClaim>(PersonalTodoCapabilities.Claim,
+            (_, _) => Task.FromResult(new PersonalTodoClaim(completions.Count == 0 ? card : null)))
+            .RegisterCapability<CompletePersonalTodoItemRequest, PersonalTodoItem>(PersonalTodoCapabilities.Complete,
+                (request, _) => { completions.Add(request.ItemId); return Task.FromResult(card with { Status = "Completed" }); });
+        for (var delivery = 0; delivery < 2; delivery++)
+        {
+            var host = new AgentTestHost(new VideoGameDirectorAgent(), j.Runtime);
+            var result = await host.DeliverEventAsync(PersonalTodoEvents.Available, wake, eventId);
+            Assert.True(result.Succeeded, result.Error);
+        }
+        Assert.Equal(card.Id, Assert.Single(completions));
+        Assert.Equal(1, j.Decisions);
+        Assert.Equal("provide-direction", j.Decision.SelectedOptionId);
+        Assert.Contains(scenario switch { "recovered" => j.Commit, "retry" => "retry the existing QA stage once",
+            _ => "investigate the recurring" }, j.Decision.Rationale);
+        Assert.Contains(j.Item.Identifier!, j.Decision.Rationale);
     }
 
     [Fact]

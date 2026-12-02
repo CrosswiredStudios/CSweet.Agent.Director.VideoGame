@@ -75,6 +75,7 @@ public sealed partial class VideoGameDirectorAgent
                 plan = revision.Content;
         }
         var board = plan is null || state.AcceptedVision is null ? null : await ReadPlanningBoardAsync(decision, state, context, token);
+        if (board is not null && await HandleQaReportDecisionAsync(decision, board, context, token)) return;
         var resources = await ReadPlanningResourcesAsync(board, context, token);
         PlanningDirection review;
         if (plan is null || state.AcceptedVision is null || board is null)
