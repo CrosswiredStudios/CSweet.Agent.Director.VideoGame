@@ -8,3 +8,6 @@ extensions/video-game/* text eol=lf
 extensions/video-game/*.cs text eol=lf
 extensions/video-game/*.md text eol=lf
 extensions/video-game/*.json text eol=lf
+
+# Retain the submitted revision digest.
+tests/*/Fixtures/naomi-gdd-revision-1.md -text

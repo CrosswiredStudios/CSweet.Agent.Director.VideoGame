@@ -1,6 +1,6 @@
-# Director 0.16.1
+# Director 0.16.2
 
-Marcus delivers playable builds and their revisions in the CEO conversation. He connects each reply to the game version the CEO played and brings material changes back for a decision. [Release notes](releases/0.16.1.md)
+Marcus reviews the GDD by selecting numbered passages. He records the exact text from the submitted revision, including visual and audio evidence from different sections. [Release notes](releases/0.16.2.md)
 
 When Marcus's project identity or baseline document review comes back malformed, he tells the model exactly what was wrong and asks once for a corrected answer. [Release notes](releases/0.15.6.md)
 

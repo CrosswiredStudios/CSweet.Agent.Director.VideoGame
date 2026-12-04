@@ -14,6 +14,7 @@
   </ItemGroup>
   <ItemGroup>
     <Using Include="Xunit" />
+    <None Update="Fixtures/naomi-gdd-revision-1.md" CopyToOutputDirectory="PreserveNewest" />
     <None Update="Fixtures/qfn-conditional-staffing-approval.json" CopyToOutputDirectory="PreserveNewest" />
     <None Update="Fixtures/prism-planning-authority-loop.json" CopyToOutputDirectory="PreserveNewest" />
     <None Update="Fixtures/prism-planning-capacity.json" CopyToOutputDirectory="PreserveNewest" />
