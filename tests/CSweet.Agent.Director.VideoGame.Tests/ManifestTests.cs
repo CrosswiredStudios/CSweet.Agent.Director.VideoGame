@@ -48,6 +48,7 @@ public sealed class ManifestTests
         Assert.Contains(manifest.Requires, x => x.Name == "platform.user-action.suggest.v1");
         Assert.Contains(manifest.Requires, x => x.Name == PlatformCapabilities.FinanceProfileRead);
         Assert.Contains(manifest.Requires, x => x.Name == PlatformCapabilities.OrganizationSnapshotRead);
+        Assert.Equal("team", Assert.Single(manifest.Requires, x => x.Name == "work.sprint.read").Scope);
         Assert.Contains(manifest.Requires, x => x.Name == CSweetMemoryCapabilities.Query);
         Assert.Contains(manifest.Requires, x => x.Name == CSweetMemoryCapabilities.Write);
         Assert.DoesNotContain(manifest.Requires, x => x.Name == CSweetMemoryCapabilities.Manage ||

@@ -1,6 +1,6 @@
-# Director 0.16.2
+# Director 0.16.3
 
-Marcus reviews the GDD by selecting numbered passages. He records the exact text from the submitted revision, including visual and audio evidence from different sections. [Release notes](releases/0.16.2.md)
+Marcus verifies completed sprints on his assigned team's boards before reporting progress to the CEO. [Release notes](releases/0.16.3.md)
 
 When Marcus's project identity or baseline document review comes back malformed, he tells the model exactly what was wrong and asks once for a corrected answer. [Release notes](releases/0.15.6.md)
 
