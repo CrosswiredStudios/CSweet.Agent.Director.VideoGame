@@ -17,7 +17,7 @@
   },
   "id": "com.csweet.video-game-director",
   "name": "Marcus Vale",
-  "version": "0.16.2",
+  "version": "0.16.3",
   "publisher": {
     "id": "com.csweet",
     "name": "C-Sweet"
@@ -459,8 +459,8 @@
     },
     {
       "name": "work.sprint.read",
-      "scope": "organization",
-      "purpose": "Inspect team plans and delivery cadence."
+      "scope": "team",
+      "purpose": "Verify sprint completion on the assigned team's boards before reporting delivery progress."
     },
     {
       "name": "platform.toolchain.catalog.read.v2",
