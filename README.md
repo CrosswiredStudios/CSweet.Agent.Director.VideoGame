@@ -1,6 +1,6 @@
-# Director 0.16.4
+# Director 0.16.5
 
-Marcus recommends milestone updates and also offers daily reports. [Release notes](releases/0.16.4.md)
+Marcus requests High reasoning effort for creative pitches, pitch corrections, and portfolio oversight. [Release notes](releases/0.16.5.md)
 
 When Marcus's project identity or baseline document review comes back malformed, he tells the model exactly what was wrong and asks once for a corrected answer. [Release notes](releases/0.15.6.md)
 

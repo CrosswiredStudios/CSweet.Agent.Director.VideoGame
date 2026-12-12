@@ -34,8 +34,9 @@ public sealed class GameDirectorInteractionTests
                 added = r;
                 return Task.FromResult(PersonalItem(r.Title, r.CorrelationId!, conversation) with { SourceMessageId = message });
             })
-            .RegisterCapability<JsonElement, JsonElement>(PlatformCapabilities.LlmChatStream, (_, _) =>
+            .RegisterCapability<JsonElement, JsonElement>(PlatformCapabilities.LlmChatStream, (request, _) =>
             {
+                Assert.Equal(ReasoningEffort.High, request.GetProperty("reasoningEffort").Deserialize<ReasoningEffort>());
                 Assert.NotNull(added);
                 Assert.Equal(conversation, added.SourceConversationId);
                 Assert.Equal(message, added.SourceMessageId);

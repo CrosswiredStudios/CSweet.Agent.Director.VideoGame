@@ -35,7 +35,7 @@ public sealed partial class VideoGameDirectorAgent : CSweetManagerAgentBase
     ];
 
     public override string AgentId => "com.csweet.video-game-director";
-    public override string Version => "0.16.4";
+    public override string Version => "0.16.5";
 
     protected override AgentConfigurationBuilder Configure(AgentConfigurationBuilder builder) => builder
         .LlmProvider("llmProviderId", "LLM provider", required: true,
@@ -1023,7 +1023,7 @@ public sealed partial class VideoGameDirectorAgent : CSweetManagerAgentBase
             MaxOutputTokens = ResolvePitchOutputTokens(Settings),
             Reasoning = new ReasoningOptions
             {
-                Effort = ReasoningEffort.Low,
+                Effort = ReasoningEffort.High,
                 Output = ReasoningOutput.Full
             }
         }, cancellationToken);
@@ -1045,7 +1045,7 @@ public sealed partial class VideoGameDirectorAgent : CSweetManagerAgentBase
         {
             Temperature = 0.3f,
             MaxOutputTokens = ResolvePitchOutputTokens(Settings),
-            Reasoning = new ReasoningOptions { Effort = ReasoningEffort.Low, Output = ReasoningOutput.Full }
+            Reasoning = new ReasoningOptions { Effort = ReasoningEffort.High, Output = ReasoningOutput.Full }
         }, cancellationToken);
         var corrected = repaired.Text?.Trim();
         if (string.IsNullOrWhiteSpace(corrected))
@@ -1356,7 +1356,7 @@ public sealed partial class VideoGameDirectorAgent : CSweetManagerAgentBase
         {
             Reasoning = new ReasoningOptions
             {
-                Effort = ReasoningEffort.Low,
+                Effort = ReasoningEffort.High,
                 Output = ReasoningOutput.Full
             }
         }, cancellationToken), stream, cancellationToken);
