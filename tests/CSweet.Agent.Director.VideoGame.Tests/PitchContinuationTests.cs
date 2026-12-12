@@ -1,5 +1,6 @@
 using System.Text.Json;
 using CSweet.Agent.SDK;
+using CSweet.Agent.Testing;
 using CSweet.WorkManagement.Contracts;
 
 namespace CSweet.Agent.Director.VideoGame.Tests;
@@ -46,7 +47,9 @@ public sealed class PitchContinuationTests
         var count = f.Questions.Count;
         await f.Agent.ContinueDirectorOnboardingAsync(f.Context, default);
         Assert.Equal(count, f.Questions.Count);
-        await f.AnswerAsync("Reports at milestones");
+        var recommended = f.PendingQuestion.Options.Single(option => option.Id == f.PendingQuestion.RecommendedOptionId);
+        Assert.Equal("Report at milestones", recommended.Label);
+        await f.AnswerAsync(recommended.Label);
         await f.AnswerAsync("Report format: messages");
         Assert.Null(f.PendingQuestion);
         Assert.NotNull(f.State.AcceptedVision);
@@ -201,7 +204,30 @@ public sealed class PitchContinuationTests
     }
 
     [Theory]
+    [Trait("Category", "AgentHarness")]
+    [InlineData("milestones", "Milestones")]
+    [InlineData("daily", "Daily")]
+    public async Task Reporting_presets_default_to_milestones_and_save_the_selected_cadence(string optionId, string cadence)
+    {
+        var f = new Journey();
+        await f.DeliverMessageAsync("change reporting preferences");
+        var question = Assert.IsType<AskUserRequest>(f.PendingQuestion);
+        Assert.Equal("milestones", question.RecommendedOptionId);
+        Assert.Equal(new[] { ("milestones", "Report at milestones"), ("daily", "Report Daily") },
+            question.Options.Select(option => (option.Id, option.Label)));
+
+        var selected = question.Options.Single(option => option.Id == optionId);
+        await f.DeliverMessageAsync($"Decision: {question.Prompt}\nAnswer: {selected.Label}");
+        Assert.Contains("Which format", f.PendingQuestion!.Prompt);
+        var saved = f.States["director-ceo-reporting"].Payload.Deserialize<VideoGameDirectorAgent.ReportingPreferences>(
+            new JsonSerializerOptions(JsonSerializerDefaults.Web));
+        Assert.Equal(cadence, saved!.Cadence);
+        Assert.Equal(0, f.ModelCalls);
+    }
+
+    [Theory]
     [InlineData("Reports weekly", "Weekly")]
+    [InlineData("Reports daily", "Daily")]
     [InlineData("Reports at milestones", "Milestones")]
     public void Reporting_handles_actual_decision_answer_envelope(string answer, string expected) =>
         Assert.Equal(expected, VideoGameDirectorAgent.ReportingCadence(
@@ -223,6 +249,7 @@ public sealed class PitchContinuationTests
         public AskUserRequest? PendingQuestion;
         private readonly Guid onboardingEvent = Guid.NewGuid();
         public AgentRuntimeContext Context;
+        private readonly AgentTestHost host;
         public const string Direction = "Create a Breakout game in Phaser for desktop web, with polished effects and chiptune music. No budget or time constraint.";
         private string Key => VideoGameDirectorAgent.ProjectStateKey(null, Chat);
         public GameDirectorOperatingState State => States[Key].Payload.Deserialize<GameDirectorOperatingState>(new JsonSerializerOptions(JsonSerializerDefaults.Web))!;
@@ -298,19 +325,23 @@ public sealed class PitchContinuationTests
                         r.Constraints, null, "Pending", "Pending", null, DateTimeOffset.UtcNow, null));
                 });
             Context = runtime.CreateContext(Org.ToString(), Installation.ToString(), new(Employee.ToString(), "Director", null, "Video Game Director", null, [], null, Manager.ToString(), "CEO"));
+            host = new AgentTestHost(Agent, runtime, Context.Identity, Org.ToString(), Installation.ToString());
         }
         public Task SendDirectionAsync() => Agent.HandleEventAsync(new(Guid.NewGuid(), Guid.NewGuid(), CommunicationEvents.MessageReceived,
             JsonSerializer.SerializeToElement(new CommunicationMessageReceivedEvent(Guid.NewGuid(), Chat.ToString(), Manager.ToString(), Direction,
                 new Dictionary<string,string> { [CommunicationMessageContextKeys.SenderOrganizationUserId] = Manager.ToString() }, Turn, 1, Message)), DateTimeOffset.UtcNow), Context, default);
         public Task OnboardAsync() => Agent.HandleEventAsync(new(Guid.NewGuid(), onboardingEvent, AgentLifecycleEvents.Onboarded,
             JsonSerializer.SerializeToElement(new AgentOnboardedEvent(Org, Employee, Manager, Chat, DateTimeOffset.UtcNow)), DateTimeOffset.UtcNow), Context, default);
-        public Task SendAsync(string text)
+        private CommunicationMessageReceivedEvent Incoming(string text)
         {
             Message = Guid.NewGuid(); Turn = Guid.NewGuid();
-            return Agent.HandleEventAsync(new(Guid.NewGuid(), Guid.NewGuid(), CommunicationEvents.MessageReceived,
-                JsonSerializer.SerializeToElement(new CommunicationMessageReceivedEvent(Guid.NewGuid(), Chat.ToString(), Manager.ToString(), text,
-                    new Dictionary<string,string> { [CommunicationMessageContextKeys.SenderOrganizationUserId] = Manager.ToString() }, Turn, 1, Message)), DateTimeOffset.UtcNow), Context, default);
+            return new CommunicationMessageReceivedEvent(Guid.NewGuid(), Chat.ToString(), Manager.ToString(), text,
+                new Dictionary<string,string> { [CommunicationMessageContextKeys.SenderOrganizationUserId] = Manager.ToString() }, Turn, 1, Message);
         }
+        public Task SendAsync(string text) => Agent.HandleEventAsync(new(Guid.NewGuid(), Guid.NewGuid(), CommunicationEvents.MessageReceived,
+            JsonSerializer.SerializeToElement(Incoming(text)), DateTimeOffset.UtcNow), Context, default);
+        public async Task DeliverMessageAsync(string text) =>
+            Assert.True((await host.DeliverEventAsync(CommunicationEvents.MessageReceived, Incoming(text))).Succeeded);
         public Task AnswerAsync(string text)
         {
             var prompt = Assert.IsType<AskUserRequest>(PendingQuestion).Prompt;

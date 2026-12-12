@@ -20,12 +20,10 @@ public sealed partial class VideoGameDirectorAgent
             "Let’s agree on how often you want portfolio updates and which format to use.",
             $"director-reporting-intro:{source:N}", token);
         return await context.Platform.AskUserAsync(new(chat, null,
-            "How often should I send portfolio updates? Weekly is my recommendation, with material decisions and blockers escalated separately. You can also enter 'Reports on request'.",
-            [new("weekly", "Reports weekly", "One consolidated weekly portfolio update."),
-             new("weekdays", "Reports weekdays", "A short update each weekday."),
-             new("daily", "Reports daily", "A daily portfolio update."),
-             new("milestones", "Reports at milestones", "Updates when material project milestones change.")],
-            "weekly", $"director-reporting-cadence:{source:N}", ConversationMessageId: anchor.Id), token);
+            "How often should I send portfolio updates? I recommend reporting at milestones. I’ll escalate material decisions and blockers separately.",
+            [new("milestones", "Report at milestones", "Updates when material project milestones change."),
+             new("daily", "Report Daily", "A daily portfolio update.")],
+            "milestones", $"director-reporting-cadence:{source:N}", ConversationMessageId: anchor.Id), token);
     }
 
     private async Task<bool> HandleReportingPreferenceAsync(CommunicationMessageReceivedEvent incoming, Guid chat,
@@ -81,7 +79,8 @@ public sealed partial class VideoGameDirectorAgent
                 "messages", $"director-report-format:{incoming.MessageId:N}"), token);
         else if (updated.TimeZone is null)
             await context.Platform.AskUserAsync(new(chat, incoming.TurnId,
-                "Enter the update time and timezone, for example 'Report time: 09:00 America/Los_Angeles'. Weekly reports arrive on Friday.",
+                "Enter the update time and timezone, for example 'Report time: 09:00 America/Los_Angeles'." +
+                (updated.Cadence == "Weekly" ? " Weekly reports arrive on Friday." : ""),
                 [], string.Empty, $"director-report-time:{incoming.MessageId:N}"), token);
         else
         {
@@ -105,8 +104,9 @@ public sealed partial class VideoGameDirectorAgent
 
     internal static string? ReportingCadence(string text) => text.Trim().ToLowerInvariant() switch
     {
-        "reports weekly" => "Weekly", "reports daily" => "Daily", "reports weekdays" => "Weekdays",
-        "reports at milestones" => "Milestones", "reports on request" => "OnRequest", _ => null
+        "report at milestones" or "reports at milestones" => "Milestones",
+        "report daily" or "reports daily" => "Daily",
+        "reports weekly" => "Weekly", "reports weekdays" => "Weekdays", "reports on request" => "OnRequest", _ => null
     };
 
     internal static DateTimeOffset? NextReportAt(ReportingPreferences preferences, DateTimeOffset after)

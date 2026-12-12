@@ -1,6 +1,6 @@
-# Director 0.16.3
+# Director 0.16.4
 
-Marcus verifies completed sprints on his assigned team's boards before reporting progress to the CEO. [Release notes](releases/0.16.3.md)
+Marcus recommends milestone updates and also offers daily reports. [Release notes](releases/0.16.4.md)
 
 When Marcus's project identity or baseline document review comes back malformed, he tells the model exactly what was wrong and asks once for a corrected answer. [Release notes](releases/0.15.6.md)
 
@@ -87,7 +87,7 @@ Each concept has independent durable state. Project-scoped work uses its explici
 
 ## CEO reporting
 
-After the first official pitch is approved, attention review asks for cadence and format, one question at a time. Reporting setup never replaces the initial game-discovery question. Supported cadences are daily, weekdays, weekly (Friday), milestones, and on request. Timed reports require a local time and timezone, handle DST, and coalesce missed occurrences. Formats are messages, official report documents, or both. Enter `change reporting preferences` to update the contract or `report now` for an immediate update. Reports distinguish missing or old subordinate evidence from current verified progress.
+After the first official pitch is approved, attention review asks for cadence and format, one question at a time. The cadence choices are **Report at milestones** (default) and **Report Daily**. Custom answers also support `Reports weekdays`, `Reports weekly` (Friday), and `Reports on request`. Timed reports require a local time and timezone, handle DST, and coalesce missed occurrences. Formats are messages, official report documents, or both. Enter `change reporting preferences` to update the contract or `report now` for an immediate update. Reports distinguish missing or old subordinate evidence from current verified progress.
 
 ## Contract and authority
 

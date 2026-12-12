@@ -1,5 +1,6 @@
 using System.Text.Json;
 using CSweet.Agent.SDK;
+using CSweet.Agent.Testing;
 using CSweet.WorkManagement.Contracts;
 using CSweet.Agent.SDK.VideoGame.Contracts;
 
@@ -187,7 +188,7 @@ public sealed class DirectorRequestRoutingTests
             [CommunicationMessageContextKeys.SenderEmployeeType] = "Agent" }, Guid.NewGuid(), 1, j.Message) {
                 WorkContext = new(j.Organization, j.Project, j.Team, null, null, null, null, Guid.NewGuid(), null, null) };
 
-    [Theory]
+    [Theory, Trait("Category", "AgentHarness")]
     [InlineData("valid", true)] [InlineData("human", false)] [InlineData("wrong-assignment", false)]
     [InlineData("not-approved", false)] [InlineData("completed", false)] [InlineData("wrong-manager", false)]
     [InlineData("ambiguous", false)] [InlineData("wrong-ticket", false)] [InlineData("status-only", false)]
@@ -199,7 +200,7 @@ public sealed class DirectorRequestRoutingTests
         var board = new WorkBoardSummary(Guid.NewGuid(), "Game", "", false, false, 1, []) {
             ManagerOrganizationUserId = j.Producer, WorkstreamId = j.Project, TeamId = j.Team };
         var boards = scenario == "ambiguous" ? new[] { board, board with { Id = Guid.NewGuid() } } : [board];
-        var ticket = Empty<WorkItem>() with { Id = Guid.NewGuid(), Identifier = scenario == "wrong-ticket" ? "VGDEMO-220" : "VGDEMO-22",
+        var ticket = Empty<WorkItem>() with { Id = Guid.NewGuid(), SprintId = Guid.NewGuid(), Identifier = scenario == "wrong-ticket" ? "VGDEMO-220" : "VGDEMO-22",
             Status = scenario == "completed" ? "Completed" : "Blocked" };
         AddPersonalTodoItemRequest? added = null;
         j.Runtime.RegisterCapability<WorkBoardListRequest, IReadOnlyList<WorkBoardSummary>>(WorkBoardCapabilities.Read,
@@ -224,7 +225,58 @@ public sealed class DirectorRequestRoutingTests
         Assert.Equal(incoming.MessageId, added.SourceMessageId);
         Assert.Contains(incoming.MessageId.ToString("N"), added.IdempotencyKey);
         Assert.Contains("independent QA", added.Description);
-        Assert.Null(incoming.WorkContext); // Never fabricate a broker-authenticated incoming context.
+        Assert.Null(incoming.WorkContext);
+        Assert.Equal(ticket.Id, added.WorkContext.WorkItemId);
+        var card = Empty<PersonalTodoItem>() with { Id = Guid.NewGuid(), BoardId = Guid.NewGuid(), Revision = 1,
+            OwnerOrganizationUserId = j.Director, SourceMessageId = added.SourceMessageId, SourceConversationId = j.Chat,
+            WorkContext = added.WorkContext, CorrelationId = added.CorrelationId, Title = added.Title, Description = added.Description };
+        var wake = new PersonalTodoAvailableEvent(j.Director, card.BoardId, card.Id);
+        var stage = Empty<WorkStageExecutionResponse>() with { Id = Guid.NewGuid(), StageKey = "technical-review",
+            Status = "Blocked", AttemptCount = 1, AssignmentRevision = 1 };
+        var run = Empty<WorkSprintExecutionResponse>() with { BoardId = board.Id, SprintId = ticket.SprintId.Value, Status = "Active" };
+        var notices = new HashSet<string>();
+        int deferred = 0, completed = 0;
+        PersonalTodoItem? available = null;
+        j.Runtime.RegisterCapability<ClaimPersonalTodoItemRequest, PersonalTodoClaim>(PersonalTodoCapabilities.Claim,
+                (_, _) =>
+                {
+                    var claimed = available;
+                    available = null;
+                    return Task.FromResult(new PersonalTodoClaim(claimed));
+                })
+            .RegisterCapability<ReadWorkOrchestrationRequest, WorkSprintExecutionResponse>(WorkOrchestrationCapabilities.Read,
+                (_, _) => Task.FromResult(run with { Items = [Empty<WorkItemExecutionResponse>() with {
+                    WorkItemId = ticket.Id, Status = stage.Status, CurrentStageKey = stage.StageKey, Stages = [stage] }] }))
+            .RegisterCapability<JsonElement, CommunicationMessage>(CommunicationCapabilities.MessageSend, (r, _) =>
+            {
+                notices.Add(r.GetProperty("idempotencyKey").GetString()!);
+                return Task.FromResult(new CommunicationMessage(Guid.NewGuid(), 2, j.Chat, j.Director, "Marcus", "Agent",
+                    r.GetProperty("content").GetString()!, DateTimeOffset.UtcNow));
+            })
+            .RegisterCapability<DeferPersonalTodoItemRequest, PersonalTodoItem>(PersonalTodoCapabilities.Defer, (r, _) =>
+            {
+                Assert.Equal(j.Producer, r.WaitingOnOrganizationUserId);
+                deferred++;
+                return Task.FromResult(card);
+            })
+            .RegisterCapability<CompletePersonalTodoItemRequest, PersonalTodoItem>(PersonalTodoCapabilities.Complete, (_, _) =>
+            {
+                completed++;
+                return Task.FromResult(card with { Status = "Completed" });
+            });
+        var delivery = Guid.NewGuid();
+        foreach (var status in new[] { "Blocked", "Blocked", "Pending", "Running" })
+        {
+            available = card;
+            stage = stage with { Status = status, AttemptCount = status == "Running" ? 2 : 1 };
+            var host = new AgentTestHost(new VideoGameDirectorAgent(), j.Runtime);
+            var result = await host.DeliverEventAsync(PersonalTodoEvents.Available, wake,
+                status == "Blocked" ? delivery : Guid.NewGuid());
+            Assert.True(result.Succeeded, result.Error);
+            Assert.Equal(status == "Running" ? 1 : 0, completed);
+        }
+        Assert.Equal(3, deferred);
+        Assert.Single(notices);
     }
 
     [Theory]

@@ -35,7 +35,7 @@ public sealed partial class VideoGameDirectorAgent : CSweetManagerAgentBase
     ];
 
     public override string AgentId => "com.csweet.video-game-director";
-    public override string Version => "0.16.3";
+    public override string Version => "0.16.4";
 
     protected override AgentConfigurationBuilder Configure(AgentConfigurationBuilder builder) => builder
         .LlmProvider("llmProviderId", "LLM provider", required: true,
@@ -404,6 +404,9 @@ public sealed partial class VideoGameDirectorAgent : CSweetManagerAgentBase
                 : $"Project reconciled. Next step: {GameDirectorNextStep.Describe(current.State)}. Waiting briefly for decisions, artifacts, staffing, or other project events before the next deterministic review.";
             return PersonalTodoResult.WaitingUntil(DateTimeOffset.UtcNow.Add(cadence), reason);
         }
+
+        if (item.CorrelationId?.StartsWith(DeliveryFollowup, StringComparison.Ordinal) == true)
+            return await VerifyDeliveryAsync(item, context, cancellationToken);
 
         if (!GameDirectorAgenda.IsChatAction(item))
             return PersonalTodoResult.Blocked(
