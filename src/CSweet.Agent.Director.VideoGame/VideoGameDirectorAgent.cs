@@ -35,7 +35,7 @@ public sealed partial class VideoGameDirectorAgent : CSweetManagerAgentBase
     ];
 
     public override string AgentId => "com.csweet.video-game-director";
-    public override string Version => "0.16.5";
+    public override string Version => "0.16.6";
 
     protected override AgentConfigurationBuilder Configure(AgentConfigurationBuilder builder) => builder
         .LlmProvider("llmProviderId", "LLM provider", required: true,
@@ -3505,7 +3505,7 @@ public sealed partial class VideoGameDirectorAgent : CSweetManagerAgentBase
                 metrics.Team, metrics.Principals, profile = workstream.StaffingRequirements?.Where(x => x.IsActive),
                 upcomingWork = backlog.Items.Where(x => x.ProposalProvenance is not null &&
                     x.Status is not ("Done" or "Completed" or "Cancelled"))
-                    .Select(x => new { x.Title, x.Status, x.ExecutionMode, delegations = x.Planning?.DelegationRecommendations }) };
+                    .Select(x => new { x.Identifier, x.Title, x.Status, x.SprintId, x.ExecutionMode, deliveryKind = x.Planning?.DeliveryKind, delegations = x.Planning?.DelegationRecommendations }) };
             var judgment = await ReviewStaffingCapacityAsync(workEvidence, resource, roster!, context, cancellationToken);
             if (judgment.ApproveAsSubmitted == true) approvalReason = judgment.Reason;
             else revisionReason = DescribeStaffingRevision(judgment);

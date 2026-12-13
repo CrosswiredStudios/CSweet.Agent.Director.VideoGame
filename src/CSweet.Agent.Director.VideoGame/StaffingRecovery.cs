@@ -1,9 +1,37 @@
 using CSweet.Agent.SDK;
+using CSweet.WorkManagement.Contracts;
 
 namespace CSweet.Agent.Director.VideoGame;
 
 public sealed partial class VideoGameDirectorAgent
 {
+    public override async Task<WorkRecoveryAssessment> AssessWorkRecoveryAsync(ManagerWorkRecoveryContext recovery,
+        AgentRuntimeContext context, CancellationToken token)
+    {
+        // The SDK owns the changed-basis check, retry receipt and final revision-bound requeue.
+        // A returned staffing request is work for the requester, never permission to hire.
+        var work = recovery.Work;
+        if (!recovery.PreviousRetry && work.Status == PersonalTodoStatuses.Blocked &&
+            recovery.CurrentOperation is { Eligibility: "Unknown" } operation &&
+            operation.ItemId == work.Id && operation.OwnerEmployeeId == work.OwnerOrganizationUserId &&
+            operation.FailedCapability == PersonalTodoCapabilities.Defer &&
+            work.WorkContext is { WorkstreamId: Guid project, TeamId: Guid team, BoardId: Guid board,
+                DecisionId: null, CoordinationSessionId: null } &&
+            recovery.ProjectBoard?.Board is { IsArchived: false } current && current.Id == board &&
+            current.WorkstreamId == project && current.TeamId == team && current.ManagerOrganizationUserId == work.OwnerOrganizationUserId &&
+            Guid.TryParse(context.Identity?.EmployeeId, out var manager))
+        {
+            var history = await context.Platform.ReadResourceChangesAsync(new ResourceChangeReadRequest(), token);
+            var latest = history.Requests.Where(r => r.WorkstreamId == project && r.TeamId == team &&
+                r.RequesterOrganizationUserId == work.OwnerOrganizationUserId && r.ManagerOrganizationUserId == manager)
+                .OrderByDescending(r => r.CreatedAt).FirstOrDefault();
+            if (latest is { Status: "RevisionRequested" } && latest.Evidence.Any(e => e.Kind == "scope-capability-gap") &&
+                work.BlockReason?.Contains(latest.Id.ToString("D"), StringComparison.OrdinalIgnoreCase) == true)
+                return new("Retry", "My staffing review still requests a revision from the current board manager. Reassess the original work against current assignments and return the corrected package for review. No hiring, grant or scope change is authorized.");
+        }
+        return await base.AssessWorkRecoveryAsync(recovery, context, token);
+    }
+
     internal static async Task EnsureStaffingReplacementAsync(GameDirectorOperatingState state,
         ResourceChangeRequestResponse resource, IReadOnlyList<ResourceChangeRole> missingRoles,
         AgentRuntimeContext context, CancellationToken token)

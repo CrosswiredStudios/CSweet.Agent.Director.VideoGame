@@ -1,6 +1,6 @@
-# Director 0.16.5
+# Director 0.16.6
 
-Marcus requests High reasoning effort for creative pitches, pitch corrections, and portfolio oversight. [Release notes](releases/0.16.5.md)
+Marcus can resume a returned staffing revision under the existing manager recovery process. [Release notes](releases/0.16.6.md)
 
 When Marcus's project identity or baseline document review comes back malformed, he tells the model exactly what was wrong and asks once for a corrected answer. [Release notes](releases/0.15.6.md)
 

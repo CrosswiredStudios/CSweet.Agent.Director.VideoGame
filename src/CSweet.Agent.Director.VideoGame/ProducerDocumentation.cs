@@ -22,7 +22,7 @@ public sealed partial class VideoGameDirectorAgent
     private async Task<StaffingJudgment> ReviewStaffingCapacityAsync(object workEvidence, ResourceChangeRequestResponse resource,
         AgentTeamContext roster, AgentRuntimeContext context, CancellationToken token)
     {
-        var key = AgentOperatingStateKey.Create("director-capacity-review.v2", new { resource.Id, roster.Revision, resource.ContextRevision, workEvidence });
+        var key = AgentOperatingStateKey.Create("director-capacity-review.v3", new { resource.Id, roster.Revision, resource.ContextRevision, workEvidence });
         return await PitchProtocol.CachedAsync(key, context, () =>
         {
             var provider = Settings.GetGuid("llmProviderId") ?? throw new InvalidOperationException("Configure the Director staffing review provider.");
@@ -34,6 +34,12 @@ public sealed partial class VideoGameDirectorAgent
                     the proposed coverage now? For active delivery consider workload, dependencies, rework and the strength of the available metrics. Consider reuse, a bounded consultation, sequencing, and sustained
                     gaps. There is no standard team size or required combination of hires. Do not require all roles
                     needed eventually at kickoff. Respect actual workflow responsibilities; do not invent substitutes.
+                    Distinguish authoring an artifact from checking the evidence of its delivery. An author can own the
+                    authoritative document review while another worker verifies its recorded outcome at the quality stage.
+                    This does not transfer authorship or require the verifier to edit the original document. Verify actual
+                    coverage, independence and eligibility. A single verifier can cover sequential checks where justified.
+                    For ordinary staffing disagreements give a coherent revision within your authority. Preserve explicit
+                    owner decisions. Do not require both removing a responsibility and retaining it in the same package.
                     Judge the exact submitted package, including whether each selected role actually matches its proposed work.
                     Return {approveAsSubmitted: boolean, reason: string, requiredChanges: [string]}.
                     ApproveAsSubmitted means this exact package can proceed without corrections. A justified underlying
