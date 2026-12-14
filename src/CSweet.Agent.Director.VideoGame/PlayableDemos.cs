@@ -130,7 +130,7 @@ public sealed partial class VideoGameDirectorAgent
             return AgentCoordinationTurnResult.Blocked("The nomination is missing its project or play instructions.");
         var build = await ReadPlayableBuildAsync(demo, context, ct);
         if (build == null)
-            return AgentCoordinationTurnResult.Blocked("Victor and QA must supply the exact successful browser build and its gameplay evidence.");
+            return AgentCoordinationTurnResult.Blocked("The project build owner and QA must supply the exact successful browser build and its gameplay evidence.");
         var chat = await context.Platform.Communication.CreateChatAsync(new(null, "Private direct conversation.", true, true, [ceo]), ct);
         var entry = new InvitedDemo(demo, state.WorkingTitle ?? "Game", chat.Id, ceo, build.CreatedAt);
         var saved = await SaveDemosAsync(ceo, journal => journal.Invitations.Any(x => x.Demo.BuildId == demo.BuildId) ? journal :
@@ -165,6 +165,18 @@ public sealed partial class VideoGameDirectorAgent
         if (!Guid.TryParse(context.Identity?.ManagerEmployeeId, out var ceo)) return false;
         var journal = (await context.Platform.ReadOperatingStateAsync<DemoConversation>(DemoConversationKey(ceo), ct))?.Payload;
         var words = incoming.Context?.GetValueOrDefault("currentUserMessage") ?? ExtractCurrentMessage(incoming.Message);
+        if (Regex.IsMatch(words, @"\b(dev|development)\s+(build|version|preview|link)\b", RegexOptions.IgnoreCase) &&
+            (incoming.WorkContext?.WorkstreamId ?? context.AssignedProject?.WorkstreamId) is Guid projectId)
+        {
+            var snapshot = await context.Platform.Pipelines.ReadAsync(projectId, ct);
+            var message = snapshot.Development is { } dev
+                ? $"[Open the current development build]({dev.AccessReference}) for commit {dev.CommitSha}. " +
+                  "This is a development preview. Independent QA approval is unconfirmed. " +
+                  $"Latest pipeline run: {snapshot.Runs.FirstOrDefault()?.Status ?? "unknown"}."
+                : "There is no healthy development deployment for this project yet.";
+            await stream.CommitAsync(message, ct);
+            return true;
+        }
         if (words.Trim().Equals("consolidate demo invitations", StringComparison.OrdinalIgnoreCase))
         {
             await SaveDemosAsync(ceo, j => j with { Hold = false, Consolidate = true }, context, ct);
@@ -182,7 +194,7 @@ public sealed partial class VideoGameDirectorAgent
         if (journal == null || journal.Invitations.Length == 0)
         {
             if (!Regex.IsMatch(words, @"^\s*(?:can (?:i|we) (?:play|try|see)|(?:please )?(?:show|send) me|is there|where(?:'s| is))\s+(?:(?:a|the|my|our|latest|playable)\s+)*(?:demo|build)\b", RegexOptions.IgnoreCase)) return false;
-            await stream.CommitAsync("I haven't received a verified playable demo yet. Victor owns the build and Gabriel checks the gameplay evidence before I share it.", ct);
+            await stream.CommitAsync("I haven't received a verified playable demo yet. The project team checks independent gameplay evidence before I share a verified demo.", ct);
             return true;
         }
         var choices = journal.Invitations.Where(i => i.Chat == chat && i.Recipient == ceo &&
@@ -282,8 +294,12 @@ public sealed partial class VideoGameDirectorAgent
     {
         var build = (await context.Platform.ReadBuildsAsync(new(candidate.BuildId, candidate.ProjectId), ct)).SingleOrDefault();
         if (build?.Status != DeliveryBuildStatuses.Succeeded || build.Id != candidate.BuildId || build.WorkstreamId != candidate.ProjectId ||
-            build.SourceRevision != candidate.Commit || build.Provenance?.SourceRevision != candidate.Commit ||
-            !build.Outputs.Any(f => f.RelativePath == "index.html" && f.ContentType.Split(';')[0].Trim().Equals("text/html", StringComparison.OrdinalIgnoreCase))) return null;
+            build.SourceRevision != candidate.Commit || build.Provenance?.SourceRevision != candidate.Commit) return null;
+        if (!build.Outputs.Any(f => f.RelativePath == "index.html" && f.ContentType.Split(';')[0].Trim().Equals("text/html", StringComparison.OrdinalIgnoreCase)))
+        {
+            var deployed = (await context.Platform.Pipelines.ReadAsync(candidate.ProjectId, ct)).Development;
+            if (deployed?.BuildId != build.Id || deployed.CommitSha != candidate.Commit) return null;
+        }
         var evidence = (await context.Platform.ReadEvaluationSessionsAsync(new(candidate.EvaluationId, candidate.ProjectId), ct)).SingleOrDefault();
         if (evidence?.Id != candidate.EvaluationId || evidence.WorkstreamId != candidate.ProjectId || evidence.BuildId != candidate.BuildId ||
             evidence.TypeKey != "video-game.playtest.v1" || evidence.Status != "Completed" ||

@@ -17,7 +17,7 @@
   },
   "id": "com.csweet.video-game-director",
   "name": "Marcus Vale",
-  "version": "0.16.6",
+  "version": "0.17.0",
   "publisher": {
     "id": "com.csweet",
     "name": "C-Sweet"
@@ -102,6 +102,7 @@
     }
   ],
   "requires": [
+    {"name": "platform.pipeline.read.v1", "scope": "organization", "purpose": "Check pipeline status and environment evidence in assigned projects.", "modelVisible": false},
     {
       "name": "platform.project-health.read.v1",
       "scope": "organization",
