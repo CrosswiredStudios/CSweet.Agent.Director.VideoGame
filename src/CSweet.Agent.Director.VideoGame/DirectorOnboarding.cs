@@ -11,10 +11,6 @@ public sealed partial class VideoGameDirectorAgent
     // Keep discovery ahead of reporting, and repair the question lost by releases 0.1.0–0.1.2.
     internal async Task ContinueDirectorOnboardingAsync(AgentRuntimeContext context, CancellationToken token)
     {
-        var reporting = await context.Platform.ReadOperatingStateAsync<ReportingPreferences>(ReportingKey, token);
-        if (reporting is not null && (reporting.Payload.Cadence is null ||
-            reporting.Payload.Format is null || reporting.Payload.TimeZone is null)) return;
-
         var portfolio = await ReadPortfolioIndexAsync(context, token);
         foreach (var entry in portfolio.Projects)
         {
@@ -34,13 +30,6 @@ public sealed partial class VideoGameDirectorAgent
                     explicitMode ? string.Empty : "milestone-review", key + ":question", anchor.Id), token);
                 await SaveStateAsync(state with { OnboardingFlowVersion = 1, IntakeChoiceAsked = true,
                     Phase = GameDirectorPhase.InvolvementConfirmation }, current.Revision, onboarding, key + ":state", context, token);
-            }
-            // Reporting is a business preference, never a substitute for game discovery or pitch approval.
-            if (state.AcceptedVision is not null && reporting is null)
-            {
-                await AskReportingCadenceAsync(chat, onboarding, context, token);
-                await SaveReportingAsync(new ReportingPreferences(chat), $"reporting-start:{onboarding:N}", context, token);
-                return;
             }
         }
     }

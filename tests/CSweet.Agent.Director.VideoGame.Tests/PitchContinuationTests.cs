@@ -8,6 +8,7 @@ namespace CSweet.Agent.Director.VideoGame.Tests;
 public sealed class PitchContinuationTests
 {
     [Theory]
+    [Trait("Category", "AgentHarness")]
     [InlineData("Review milestones")]
     [InlineData("Delegate decisions")]
     [InlineData("Collaborate closely")]
@@ -43,19 +44,25 @@ public sealed class PitchContinuationTests
         await f.Agent.HandlePersonalTodoAsync(f.Tasks.Values.Single(GameDirectorAgenda.IsStaffing), f.Context, default);
         Assert.Equal(new[] { "creative-director", "game-producer" }, Assert.Single(f.Proposals).Roles.Select(x => x.RoleKey).Order());
         await f.Agent.ContinueDirectorOnboardingAsync(f.Context, default);
-        Assert.Contains("How often", f.PendingQuestion!.Prompt);
-        var count = f.Questions.Count;
-        await f.Agent.ContinueDirectorOnboardingAsync(f.Context, default);
-        Assert.Equal(count, f.Questions.Count);
-        var recommended = f.PendingQuestion.Options.Single(option => option.Id == f.PendingQuestion.RecommendedOptionId);
-        Assert.Equal("Report at milestones", recommended.Label);
-        await f.AnswerAsync(recommended.Label);
-        await f.AnswerAsync("Report format: messages");
+        if (involvement == "Review milestones") f.SeedLegacyReporting();
+        await f.ReviewAsync();
+        await f.ReplayApprovalAsync();
+        await f.ReviewAsync();
+        Assert.Single(f.Messages, m => m.StartsWith("# Video game portfolio report"));
+        Assert.Equal(1, f.DocumentCreates);
+        Assert.NotNull(f.Reporting.LastMilestoneDigest);
+        Assert.Equal("Messages", f.Reporting.Format);
+        var report = new ManagementStatusReport(Guid.NewGuid(), "Prototype ready", [], [], [], [], [], [], [], 1, DateTimeOffset.UtcNow);
+        f.SetState(f.State with { SubordinateReports = [report] });
+        await f.ReviewAsync();
+        await f.ReviewAsync();
+        Assert.Single(f.Messages, m => m.Contains("Prototype ready"));
         Assert.Null(f.PendingQuestion);
         Assert.NotNull(f.State.AcceptedVision);
     }
 
     [Theory]
+    [Trait("Category", "AgentHarness")]
     [InlineData(false)]
     [InlineData(true)]
     public async Task Existing_reporting_only_onboarding_resumes_once_on_reconnect_or_final_reporting_answer(bool finishReporting)
@@ -64,22 +71,11 @@ public sealed class PitchContinuationTests
         await f.OnboardAsync();
         f.SetState(new() { IntakeConversationId = f.Chat, OnboardingEventId = Guid.NewGuid(),
             Phase = GameDirectorPhase.InvolvementConfirmation, IntakeChoiceAsked = true });
-        await f.SendAsync("Decision: How often should I send portfolio updates?\nAnswer: Reports at milestones");
-        Assert.Contains("Which format", f.PendingQuestion!.Prompt);
-        await f.Agent.ContinueDirectorOnboardingAsync(f.Context, default);
-        Assert.Contains("Which format", f.PendingQuestion!.Prompt); // Don't supersede an unfinished report choice.
+        f.PendingQuestion = null;
         if (finishReporting)
-            await f.AnswerAsync("Report format: messages");
+            await f.DeliverMessageAsync("Decision: How often should I send portfolio updates?\nAnswer: Reports at milestones");
         else
-        {
-            // Reproduce 0.1.2: completed reporting, no discovery question left.
-            var stored = f.States["director-ceo-reporting"];
-            f.States[stored.StateKey] = stored with { Payload = JsonSerializer.SerializeToElement(
-                new VideoGameDirectorAgent.ReportingPreferences(f.Chat, "Milestones", "Messages", "UTC")) };
-            f.PendingQuestion = null;
-            await f.Agent.HandleAttentionReviewAsync(new(Guid.NewGuid(), DateTimeOffset.UtcNow,
-                DateTimeOffset.UtcNow.AddMinutes(5), "reconnect"), f.Context, default);
-        }
+            await f.ReviewAsync();
         Assert.Contains("How involved", f.PendingQuestion!.Prompt);
         var count = f.Questions.Count;
         await f.Agent.ContinueDirectorOnboardingAsync(f.Context, default);
@@ -205,23 +201,19 @@ public sealed class PitchContinuationTests
 
     [Theory]
     [Trait("Category", "AgentHarness")]
-    [InlineData("milestones", "Milestones")]
-    [InlineData("daily", "Daily")]
-    public async Task Reporting_presets_default_to_milestones_and_save_the_selected_cadence(string optionId, string cadence)
+    [InlineData("report now", 0)]
+    [InlineData("report document now", 1)]
+    [InlineData("Please send me a report document.", 1)]
+    public async Task Reports_create_documents_only_on_request(string command, int documents)
     {
         var f = new Journey();
         await f.DeliverMessageAsync("change reporting preferences");
-        var question = Assert.IsType<AskUserRequest>(f.PendingQuestion);
-        Assert.Equal("milestones", question.RecommendedOptionId);
-        Assert.Equal(new[] { ("milestones", "Report at milestones"), ("daily", "Report Daily") },
-            question.Options.Select(option => (option.Id, option.Label)));
-
-        var selected = question.Options.Single(option => option.Id == optionId);
-        await f.DeliverMessageAsync($"Decision: {question.Prompt}\nAnswer: {selected.Label}");
-        Assert.Contains("Which format", f.PendingQuestion!.Prompt);
-        var saved = f.States["director-ceo-reporting"].Payload.Deserialize<VideoGameDirectorAgent.ReportingPreferences>(
-            new JsonSerializerOptions(JsonSerializerDefaults.Web));
-        Assert.Equal(cadence, saved!.Cadence);
+        await f.DeliverMessageAsync(command);
+        Assert.Null(f.PendingQuestion);
+        Assert.Equal(documents, f.DocumentCreates);
+        Assert.Contains(documents == 1 ? "[Official portfolio report]" : "# Video game portfolio report", Assert.Single(f.Messages));
+        await f.DeliverMessageAsync("report now");
+        Assert.StartsWith("# Video game portfolio report", f.Messages.Last());
         Assert.Equal(0, f.ModelCalls);
     }
 
@@ -248,8 +240,20 @@ public sealed class PitchContinuationTests
         public readonly Dictionary<string, AskUserRequest> Questions = [];
         public AskUserRequest? PendingQuestion;
         private readonly Guid onboardingEvent = Guid.NewGuid();
+        public readonly List<string> Messages = [];
+        public VideoGameDirectorAgent.ReportingPreferences Reporting => States["director-ceo-reporting"].Payload
+            .Deserialize<VideoGameDirectorAgent.ReportingPreferences>(new JsonSerializerOptions(JsonSerializerDefaults.Web))!;
+        public void SeedLegacyReporting()
+        {
+            const string key = "director-ceo-reporting";
+            States[key] = States[Key] with { StateKey = key, Payload = JsonSerializer.SerializeToElement(
+                new VideoGameDirectorAgent.ReportingPreferences(Chat)) };
+        }
+        public Task ReviewAsync() => Agent.HandleAttentionReviewAsync(new(Guid.NewGuid(), DateTimeOffset.UtcNow,
+            DateTimeOffset.UtcNow.AddMinutes(5), "reconnect"), Context, default);
         public AgentRuntimeContext Context;
         private readonly AgentTestHost host;
+        private readonly AgentTestRuntime runtime;
         public const string Direction = "Create a Breakout game in Phaser for desktop web, with polished effects and chiptune music. No budget or time constraint.";
         private string Key => VideoGameDirectorAgent.ProjectStateKey(null, Chat);
         public GameDirectorOperatingState State => States[Key].Payload.Deserialize<GameDirectorOperatingState>(new JsonSerializerOptions(JsonSerializerDefaults.Web))!;
@@ -258,7 +262,7 @@ public sealed class PitchContinuationTests
         {
             SetState(new() { IntakeConversationId = Chat, IntakeChoiceAsked = true, Phase = GameDirectorPhase.InvolvementConfirmation,
                 ManagerPreferences = new() { InvolvementMode = ManagerInvolvementMode.MilestoneReview, InvolvementWasExplicit = true } });
-            var runtime = new AgentTestRuntime().RegisterCapability<JsonElement, OrganizationSnapshotResponse>(PlatformCapabilities.OrganizationSnapshotRead, (_, _) => Task.FromResult(new OrganizationSnapshotResponse(Guid.NewGuid(), "Active", [], [], [], [], [], DateTimeOffset.UtcNow)))
+            runtime = new AgentTestRuntime().RegisterCapability<JsonElement, OrganizationSnapshotResponse>(PlatformCapabilities.OrganizationSnapshotRead, (_, _) => Task.FromResult(new OrganizationSnapshotResponse(Guid.NewGuid(), "Active", [], [], [], [], [], DateTimeOffset.UtcNow)))
                 .RegisterCapability<CompleteAgentOnboardingRequest, CompleteAgentOnboardingResponse>(AgentLifecycleCapabilities.CompleteOnboarding,
                     (_, _) => Task.FromResult(new CompleteAgentOnboardingResponse(true, DateTimeOffset.UtcNow)))
                 .RegisterCapability<AskUserRequest, UserQuestionResponse>(PlatformCapabilities.UserInputRequest, (r, _) => {
@@ -300,8 +304,10 @@ public sealed class PitchContinuationTests
                 })
                 .RegisterCapability<JsonElement, CommunicationMessages>(CommunicationCapabilities.ChatRead, (_, _) => Task.FromResult(new CommunicationMessages(
                     SourceAvailable ? [new(Message, 1, Chat, Manager, "CEO", "Human", Direction, DateTimeOffset.UtcNow, Turn)] : [])))
-                .RegisterCapability<JsonElement, CommunicationMessage>(CommunicationCapabilities.MessageSend, (r, _) => Task.FromResult(new CommunicationMessage(
-                    Guid.NewGuid(), 2, Chat, Employee, "Director", "Agent", r.GetProperty("content").GetString()!, DateTimeOffset.UtcNow)))
+                .RegisterCapability<JsonElement, CommunicationMessage>(CommunicationCapabilities.MessageSend, (r, _) => {
+                    Messages.Add(r.GetProperty("content").GetString()!);
+                    return Task.FromResult(new CommunicationMessage(
+                    Guid.NewGuid(), 2, Chat, Employee, "Director", "Agent", Messages.Last(), DateTimeOffset.UtcNow)); })
                 .RegisterCapability<CreateArtifactDocument, ArtifactDocument>(PlatformCapabilities.ArtifactCreate, (r, _) => {
                     if (Document is null) {
                         DocumentCreates++;
@@ -350,13 +356,20 @@ public sealed class PitchContinuationTests
         }
         public void AcceptDocument() => Document = Document! with { Status = "Approved", AcceptedRevisionId = Document.LatestRevisionId,
             Revisions = [Document.Revisions.Single() with { Status = "Accepted", DecidedAt = DateTimeOffset.UtcNow }] };
-        public Task ApprovalEventAsync()
+        private GenericResourceEvent? approval;
+        public async Task ReplayApprovalAsync()
+        {
+            var restarted = new AgentTestHost(new VideoGameDirectorAgent(), runtime, Context.Identity, Org.ToString(), Installation.ToString());
+            Assert.True((await restarted.DeliverEventAsync(WorkstreamEventNames.ArtifactRevisionDecidedV1, approval!, approvalId)).Succeeded);
+        }
+        private readonly Guid approvalId = Guid.NewGuid();
+        public async Task ApprovalEventAsync()
         {
             var resource = new GenericResourceEvent(Guid.NewGuid(), DateTimeOffset.UtcNow, new(Org, Guid.Empty, null, null, null, null, null, Guid.NewGuid(), null, null),
                 "ArtifactRevision", Document!.LatestRevisionId!.Value, 1, "video-game.game-vision.v1", "accepted",
                 JsonSerializer.SerializeToElement(new { artifactId = Document.Id, originConversationId = Chat }));
-            return Agent.HandleEventAsync(new(Guid.NewGuid(), Guid.NewGuid(), WorkstreamEventNames.ArtifactRevisionDecidedV1,
-                JsonSerializer.SerializeToElement(resource), DateTimeOffset.UtcNow), Context, default);
+            approval = resource;
+            Assert.True((await host.DeliverEventAsync(WorkstreamEventNames.ArtifactRevisionDecidedV1, resource, approvalId)).Succeeded);
         }
     }
 }
