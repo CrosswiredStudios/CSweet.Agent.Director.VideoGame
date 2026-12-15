@@ -14,23 +14,19 @@ public sealed partial class VideoGameDirectorAgent
     internal sealed record ReportingPreferences(Guid ConversationId, string? Cadence = null, string? Format = null,
         string? TimeZone = null, string LocalTime = "09:00", DateTimeOffset? NextDue = null, string? LastMilestoneDigest = null);
 
-    private static async Task<UserQuestionResponse> AskReportingCadenceAsync(Guid chat, Guid source, AgentRuntimeContext context, CancellationToken token)
-    {
-        var anchor = await context.Platform.Communication.SendMessageAsync(chat,
-            "Let’s agree on how often you want portfolio updates and which format to use.",
-            $"director-reporting-intro:{source:N}", token);
-        return await context.Platform.AskUserAsync(new(chat, null,
-            "How often should I send portfolio updates? I recommend reporting at milestones. I’ll escalate material decisions and blockers separately.",
-            [new("milestones", "Report at milestones", "Updates when material project milestones change."),
-             new("daily", "Report Daily", "A daily portfolio update.")],
-            "milestones", $"director-reporting-cadence:{source:N}", ConversationMessageId: anchor.Id), token);
-    }
+    // Older versions persisted each questionnaire step separately. Only a complete
+    // schedule should suppress immediate delivery.
+    private static ReportingPreferences EffectivePreferences(ReportingPreferences saved) =>
+        saved is { Cadence: "Daily" or "Weekdays" or "Weekly", NextDue: not null, TimeZone: not null }
+            ? saved with { Format = saved.Format ?? "Messages" }
+            : saved with { Cadence = saved.Cadence == "OnRequest" ? "OnRequest" : "Milestones",
+                Format = saved.Format ?? "Messages", TimeZone = "UTC", NextDue = null };
 
     private async Task<bool> HandleReportingPreferenceAsync(CommunicationMessageReceivedEvent incoming, Guid chat,
         string text, AgentTurnStreamWriter stream, AgentRuntimeContext context, CancellationToken token)
     {
         var state = await context.Platform.ReadOperatingStateAsync<ReportingPreferences>(ReportingKey, token);
-        var prior = state?.Payload ?? new ReportingPreferences(chat);
+        var prior = EffectivePreferences(state?.Payload ?? new ReportingPreferences(chat));
         text = ReportingAnswer(text);
         var cadence = ReportingCadence(text);
         var format = text.Trim().ToLowerInvariant() switch
@@ -40,23 +36,25 @@ public sealed partial class VideoGameDirectorAgent
         };
         if (text.Equals("change reporting preferences", StringComparison.OrdinalIgnoreCase))
         {
-            await AskReportingCadenceAsync(chat, incoming.MessageId, context, token);
-            await stream.CommitAsync("Choose the update cadence, then I’ll confirm the format and schedule.", token);
+            await stream.CommitAsync("I send messages as updates become available by default. Use 'report now' for a summary, 'report document now' for a document, or 'report format: documents' for future reports.", token);
             return true;
         }
-        if (text.Equals("report now", StringComparison.OrdinalIgnoreCase))
+        var document = Regex.IsMatch(text, @"^(?:please )?(?:(?:send|create|generate|make)(?: me)? (?:a )?)?(?:portfolio )?report document(?: now)?[.!]?$", RegexOptions.IgnoreCase);
+        if (document || text.Equals("report now", StringComparison.OrdinalIgnoreCase))
         {
-            await PublishCeoReportAsync(prior with { Format = prior.Format ?? "Messages" }, $"on-request:{incoming.MessageId:N}", context, token);
+            await PublishCeoReportAsync(prior with { ConversationId = chat, Format = document ? "Documents" : prior.Format }, $"on-request:{incoming.MessageId:N}", context, token);
             await stream.CommitAsync("The current portfolio update is recorded in this conversation.", token);
             return true;
         }
         var schedule = Regex.Match(text.Trim(), @"^(?:Report time:\s*)?(\d{2}:\d{2})\s+([A-Za-z_+\-/]+)$", RegexOptions.IgnoreCase);
-        if (cadence is null && format is null && !(prior.Cadence is not null && prior.Format is not null && schedule.Success)) return false;
+        if (cadence is null && format is null && !(schedule.Success && state?.Payload.Cadence is "Daily" or "Weekly" or "Weekdays")) return false;
         var updated = prior with { ConversationId = chat };
         if (cadence is not null)
-            updated = updated with { Cadence = cadence, Format = null, TimeZone = null, NextDue = null };
+            updated = updated with { Cadence = cadence, TimeZone = null, NextDue = null };
         else if (format is not null)
-            updated = updated with { Format = format };
+            updated = state?.Payload is { Cadence: "Daily" or "Weekly" or "Weekdays", NextDue: null } pending
+                ? pending with { ConversationId = chat, Format = format }
+                : updated with { Format = format };
         else
         {
             if (!TimeOnly.TryParseExact(schedule.Groups[1].Value, "HH:mm", CultureInfo.InvariantCulture, DateTimeStyles.None, out _) ||
@@ -65,32 +63,27 @@ public sealed partial class VideoGameDirectorAgent
                 await stream.CommitAsync("The schedule needs a valid time and timezone, for example: Report time: 09:00 America/Los_Angeles.", token);
                 return true;
             }
-            updated = updated with { LocalTime = schedule.Groups[1].Value, TimeZone = schedule.Groups[2].Value };
+            updated = updated with { Cadence = state!.Payload.Cadence, LocalTime = schedule.Groups[1].Value, TimeZone = schedule.Groups[2].Value };
         }
         if (updated.Cadence is "Milestones" or "OnRequest") updated = updated with { TimeZone = "UTC" };
         if (updated.Format is not null && updated.TimeZone is not null)
             updated = updated with { NextDue = NextReportAt(updated, DateTimeOffset.UtcNow) };
         await SaveReportingAsync(updated, $"reporting-preference:{incoming.MessageId:N}", context, token);
-        if (updated.Format is null)
-            await context.Platform.AskUserAsync(new(chat, incoming.TurnId, "Which format should your portfolio updates use?",
-                [new("messages", "Report format: messages", "Concise updates in Communications."),
-                 new("documents", "Report format: documents", "Official report documents linked in Communications."),
-                 new("both", "Report format: both", "A concise message and a detailed report document.")],
-                "messages", $"director-report-format:{incoming.MessageId:N}"), token);
-        else if (updated.TimeZone is null)
-            await context.Platform.AskUserAsync(new(chat, incoming.TurnId,
-                "Enter the update time and timezone, for example 'Report time: 09:00 America/Los_Angeles'." +
-                (updated.Cadence == "Weekly" ? " Weekly reports arrive on Friday." : ""),
-                [], string.Empty, $"director-report-time:{incoming.MessageId:N}"), token);
-        else
+        if (updated.TimeZone is null)
         {
-            await EnsureReportingTodoAsync(updated, context, token);
-            await ContinueDirectorOnboardingAsync(context, token);
+            await stream.CommitAsync("Updates will continue as news arrives. To activate the requested schedule, send 'Report time: 09:00 America/Los_Angeles' with your local time and timezone.", token);
+            return true;
         }
-        await stream.CommitAsync(updated.Format is null || updated.TimeZone is null
-            ? "Your reporting preference is saved. Complete the remaining choice before recurring updates begin."
-            : $"Portfolio updates will use {updated.Format.ToLowerInvariant()} on the {updated.Cadence} cadence" +
-              (updated.NextDue is null ? "." : $", at {updated.LocalTime} {updated.TimeZone}."), token);
+        await EnsureReportingTodoAsync(updated, context, token);
+        await ContinueDirectorOnboardingAsync(context, token);
+        var timing = updated.Cadence switch
+        {
+            "Milestones" => "as new information becomes available",
+            "OnRequest" => "on request",
+            "Weekly" => $"on Fridays at {updated.LocalTime} {updated.TimeZone}",
+            _ => $"{updated.Cadence!.ToLowerInvariant()} at {updated.LocalTime} {updated.TimeZone}"
+        };
+        await stream.CommitAsync($"I will send portfolio updates {timing} using {updated.Format!.ToLowerInvariant()}.", token);
         return true;
     }
 
@@ -224,22 +217,36 @@ public sealed partial class VideoGameDirectorAgent
     private async Task ReportMilestoneChangesAsync(AgentRuntimeContext context, CancellationToken token)
     {
         var stored = await context.Platform.ReadOperatingStateAsync<ReportingPreferences>(ReportingKey, token);
-        if (stored?.Payload is not { Cadence: "Milestones", Format: not null } preferences) return;
+        var preferences = stored is null ? null : EffectivePreferences(stored.Payload);
+        if (preferences is { Cadence: not "Milestones" }) return;
+        Guid? approvedChat = null;
         var index = await ReadPortfolioIndexAsync(context, token);
         var facts = new List<string>();
         foreach (var entry in index.Projects.OrderBy(x => x.StateKey))
         {
             var current = (await ReadStateByKeyAsync(entry.StateKey, context, token)).State;
+            if (current.AcceptedVision is not null) approvedChat ??= current.IntakeConversationId;
             var status = current.WorkstreamId is { } id
                 ? (await context.Platform.ReadWorkstreamAsync(new ReadWorkstreamRequest(id), token)).Status : "Concept";
             facts.Add($"{entry.StateKey}:{current.Phase}:{status}:{current.AcceptedVision?.ArtifactRevisionId}");
             facts.AddRange(current.SubordinateReports.Where(r => r.ConversationTopics.Contains("game-sprint-review"))
                 .Select(r => r.CycleId.ToString("N")).Distinct().Order());
+            // Include substantive team changes without treating a new timestamp as news.
+            facts.AddRange(current.SubordinateReports.Where(r => !r.ConversationTopics.Contains("game-sprint-review"))
+                .GroupBy(r => r.ReporterOrganizationUserId).OrderBy(g => g.Key)
+                .Select(g => g.MaxBy(r => r.ReportedAt)!)
+                .Select(r => System.Text.Json.JsonSerializer.Serialize(new { r.ReporterOrganizationUserId, r.Summary, r.Risks, r.DecisionsNeeded, r.Blockers })));
         }
+        if (approvedChat is null && (stored is null || stored.Payload.Cadence is null)) return;
+        preferences ??= EffectivePreferences(new ReportingPreferences(approvedChat!.Value));
         var digest = Digest(string.Join("\n", facts));
         if (digest == preferences.LastMilestoneDigest || facts.Count == 0) return;
         await PublishCeoReportAsync(preferences, "milestone:" + digest, context, token);
-        await SaveReportingAsync(preferences with { LastMilestoneDigest = digest }, "milestone-sent:" + digest, context, token);
+        // A schedule or document request can arrive while the message is being sent.
+        await new RevisionSafeProjectState(context.Platform).MergeAsync<ReportingPreferences>(ReportingKey,
+            "video-game.director-reporting.v1", 1, latest =>
+                (latest is { Cadence: not null } ? latest : preferences) with { LastMilestoneDigest = digest },
+            new Dictionary<string, string>(), "milestone-sent:" + digest, token);
     }
 
     private sealed record CeoReportDraft(string Markdown);

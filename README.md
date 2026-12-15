@@ -1,4 +1,4 @@
-# Director 0.17.1
+# Director 0.17.2
 
 Marcus can resume a returned staffing revision under the existing manager recovery process. [Release notes](releases/0.16.6.md)
 
@@ -72,7 +72,7 @@ Route post-pitch creative work through SDK tracked delegation. Require exact Nao
 CEO communication and material business decisions belong to the Video Game Director. Specialists preserve independent discipline evidence; no role may manufacture another role's acceptance.
 
 
-`CSweet.Agent.Director.VideoGame` / `com.csweet.video-game-director` version **0.6.4** is the business-wide video game leader, reporting to the CEO. The Chief of Staff recommends this role first for a game studio.
+`CSweet.Agent.Director.VideoGame` / `com.csweet.video-game-director` version **0.17.2** is the business-wide video game leader, reporting to the CEO. The Chief of Staff recommends this role first for a game studio.
 
 ## Responsibilities and approval flow
 
@@ -87,7 +87,9 @@ Each concept has independent durable state. Project-scoped work uses its explici
 
 ## CEO reporting
 
-After the first official pitch is approved, attention review asks for cadence and format, one question at a time. The cadence choices are **Report at milestones** (default) and **Report Daily**. Custom answers also support `Reports weekdays`, `Reports weekly` (Friday), and `Reports on request`. Timed reports require a local time and timezone, handle DST, and coalesce missed occurrences. Formats are messages, official report documents, or both. Enter `change reporting preferences` to update the contract or `report now` for an immediate update. Reports distinguish missing or old subordinate evidence from current verified progress.
+After the first pitch approval, Marcus sends messages when project phases, approvals, status, team evidence or sprint reviews change. Attention reviews recover missed changes. No reporting setup is needed.
+
+Use `report now` for an immediate update or `send me a report document` for a one-time document. To change future delivery, use `report format: documents`, `report format: both` or `report format: messages`. Existing explicit schedules and on-request preferences remain supported. Use `reports at milestones` to resume change-driven delivery.
 
 ## Contract and authority
 
@@ -110,7 +112,7 @@ can resume after a provider/document interruption without asking the CEO to repe
 cached drafts and stable document keys prevent duplicate documents. A current authorized source
 read is required. Exact CEO document approval still gates the shared Creative Director and Producer
 recommendations. Attention review wakes legacy 0.1.0 tasks that waited for another chat message.
-Reporting questions carry real conversation-message anchors, and portfolio review tasks retain
+Portfolio review tasks retain
 both source conversation and message references.
 
 ## Sequential onboarding and upgrade recovery (0.1.3)
@@ -125,11 +127,11 @@ requirements and the Producer's planning, rather than an unconditional catalog r
 The platform's `ExecutiveDecisionService.CreateAsync` supersedes an agent's previous ordinary
 question in the same conversation. Releases 0.1.0â€“0.1.2 asked reporting immediately after
 collaboration, superseding discovery before the CEO could answer. `ContinueDirectorOnboardingAsync`
-repairs that saved state once during attention review or after the last reporting answer.
-It preserves completed reporting preferences, lets an unfinished reporting choice complete,
+repairs that saved state during attention review.
+It preserves confirmed preferences, skips unfinished reporting questions,
 and restores collaboration or game discovery according to the saved involvement preference.
 `OnboardingFlowVersion` and stable message/question keys prevent repeated upgrade prompts.
-The same method starts reporting only after pitch acceptance. No new capabilities are needed.
+`ReportMilestoneChangesAsync` tracks delivered changes across restarts. No new capabilities are needed.
 
 `PitchContinuationTests` models the platform's question supersession and verifies fresh
 onboarding in all involvement modes, existing-install recovery, exact CEO document approval,

@@ -35,7 +35,7 @@ public sealed partial class VideoGameDirectorAgent : CSweetManagerAgentBase
     ];
 
     public override string AgentId => "com.csweet.video-game-director";
-    public override string Version => "0.17.1";
+    public override string Version => "0.17.2";
 
     protected override AgentConfigurationBuilder Configure(AgentConfigurationBuilder builder) => builder
         .LlmProvider("llmProviderId", "LLM provider", required: true,
@@ -159,6 +159,7 @@ public sealed partial class VideoGameDirectorAgent : CSweetManagerAgentBase
                 {
                     SubordinateReports = current.State.SubordinateReports.Append(report).TakeLast(30).ToList()
                 }, current.Revision, Guid.NewGuid(), $"subordinate-report:{message.EventId}", context, cancellationToken);
+                await ReportMilestoneChangesAsync(context, cancellationToken);
             }
             return;
         }
@@ -982,7 +983,7 @@ public sealed partial class VideoGameDirectorAgent : CSweetManagerAgentBase
                 GameDirectorPhase.TeamStaffingPending => "The game-studio team is approved; C-Sweet’s governed hiring process has not yet produced the active Producer needed to begin planning.",
                 GameDirectorPhase.DetailedDesign => "The accepted brief is with the Producer. Backlog and draft sprint planning continue during hiring; execution requires the relevant accepted evidence and qualified owners.",
                 GameDirectorPhase.PackageReview => "The detailed game-design package is awaiting its mode-aware final approval.",
-                _ => "The accepted game vision is in oversight. I’ll lead the portfolio and send updates using your agreed cadence and format, escalating material blockers and decisions."
+                _ => "The accepted game vision is in oversight. I’ll lead the portfolio and send updates as new information becomes available, escalating material blockers and decisions."
             }, cancellationToken);
     }
 
