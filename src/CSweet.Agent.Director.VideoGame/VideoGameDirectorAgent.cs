@@ -35,7 +35,7 @@ public sealed partial class VideoGameDirectorAgent : CSweetManagerAgentBase
     ];
 
     public override string AgentId => "com.csweet.video-game-director";
-    public override string Version => "0.17.0";
+    public override string Version => "0.17.1";
 
     protected override AgentConfigurationBuilder Configure(AgentConfigurationBuilder builder) => builder
         .LlmProvider("llmProviderId", "LLM provider", required: true,
@@ -2111,6 +2111,13 @@ public sealed partial class VideoGameDirectorAgent : CSweetManagerAgentBase
                 .ThenBy(x => x.Definition.DefinitionDigest, StringComparer.Ordinal)
                 .DistinctBy(x => x.Eligibility.ProviderInstallationId).ToList();
             var recommendation = providers[0];
+            // The game team proposes a site layout as part of its decision. Multi-target delivery
+            // still needs a separate build proposal for the desired target.
+            var webRoot = targets is ["web"] ? "dist" : null;
+            var choices = targets is [var target] ? new PipelineSelectionOptions(providers.ToDictionary(
+                x => x.Eligibility.ProviderInstallationId.ToString("N"),
+                x => new PipelineSelection(new(x.Definition.Id, x.Eligibility.ProviderInstallationId, recipe,
+                    target, JsonSerializer.SerializeToElement(new { })), webRoot))) : null;
             var options = providers.Select(x => new DecisionOption(
                 x.Eligibility.ProviderInstallationId.ToString("N"),
                 $"{x.Definition.DisplayName} / {x.Eligibility.EnvironmentProfileKey}",
@@ -2121,7 +2128,8 @@ public sealed partial class VideoGameDirectorAgent : CSweetManagerAgentBase
             var decision = await context.Platform.RequestDecisionAsync(new DecisionRequest(
                 workstreamId,
                 VideoGameDecisionTypeKeys.ToolchainSelection,
-                $"Select a certified provider installation for exact recipe `{recipe}` and targets `{string.Join(", ", targets)}`.",
+                $"Select a certified provider installation for exact recipe `{recipe}` and targets `{string.Join(", ", targets)}`." +
+                    (webRoot == null ? "" : $" Serve the game from `{webRoot}`."),
                 CertifiedToolchainAuthority,
                 options,
                 recommendedOption,
@@ -2129,7 +2137,8 @@ public sealed partial class VideoGameDirectorAgent : CSweetManagerAgentBase
                 null,
                 "Build implementation remains blocked until one exact certified definition, provider installation, and runtime image are durably selected.",
                 replaces,
-                $"toolchain-selection:{workstreamId:N}:{recipe}:{recommendation.Definition.DefinitionDigest}"), cancellationToken);
+                $"toolchain-selection:{workstreamId:N}:{recipe}:{recommendation.Definition.DefinitionDigest}",
+                choices == null ? null : JsonSerializer.SerializeToElement(choices, JsonSerializerOptions.Web)), cancellationToken);
             decision = await DecideProductionChoiceAsync(decision, recommendedOption,
                 $"Selected after exact Technical Director feasibility evidence. Recipe `{recipe}`, definition `{recommendation.Definition.DefinitionDigest}`, provider installation `{recommendation.Eligibility.ProviderInstallationId:D}`, environment image `{recommendation.Eligibility.EnvironmentImageDigest}`.",
                 $"toolchain-selection-decide:{decision.Id:N}:{recommendedOption}", context, cancellationToken);

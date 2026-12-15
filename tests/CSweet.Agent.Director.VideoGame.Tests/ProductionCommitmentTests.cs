@@ -50,7 +50,7 @@ public sealed class ProductionCommitmentTests
         Assert.Equal("Blocked", wrongTeam.Disposition);
     }
 
-    [Theory]
+    [Theory, Trait("Category", "AgentHarness")]
     [InlineData(true, false)]
     [InlineData(false, false)]
     [InlineData(true, true)]
@@ -125,7 +125,20 @@ public sealed class ProductionCommitmentTests
              new(Guid.NewGuid(), 1, victor, "Blocked", "Wrong engine.", now,
                 new("video-game.toolchain-feasibility.v1", "1.0", pitch.Digest, 1, true, JsonSerializer.SerializeToElement(oldEvidence), "digest"))])
             { WorkContext = session.WorkContext };
-        var redirect = await agent.HandleCoordinationTurnAsync(turn, context, default);
+        var replies = new List<RespondToAgentCoordinationRequest>();
+        runtime.RegisterCapability<JsonElement, PersonalTodoDirectory>(PersonalTodoCapabilities.Read,
+            (_, _) => Task.FromResult(new PersonalTodoDirectory([], director.OrganizationUserId)));
+        runtime.RegisterCapability<RespondToAgentCoordinationRequest, AgentCoordinationSession>(
+            CommunicationCapabilities.CoordinationRespond, (reply, _) =>
+            {
+                replies.Add(reply);
+                return Task.FromResult(session);
+            });
+        var host = new CSweet.Agent.Testing.AgentTestHost(agent, runtime, context.Identity,
+            businessId: turn.WorkContext!.OrganizationId.ToString(), installationId: turn.Self.AgentInstallationId.ToString());
+        var delivered = await host.DeliverCoordinationTurnAsync(turn);
+        Assert.True(delivered.Succeeded, delivered.Error);
+        var redirect = Assert.Single(replies);
         Assert.Equal("Continue", redirect.Disposition);
         Assert.Null(redirect.Artifact!.Payload.GetProperty("requiredRecipeKey").GetString());
         Assert.Equal(currentRecipe, Assert.Single(redirect.Artifact.Payload.GetProperty("offeredRecipeKeys").EnumerateArray()).GetString());
@@ -138,7 +151,17 @@ public sealed class ProductionCommitmentTests
         Assert.Equal(feasible, outcome.Ready);
         var fresh = Assert.Single(decisions);
         Assert.Equal(blocker.Id, fresh.SupersedesDecisionId);
-        if (feasible) Assert.Equal([provider.Eligibility.ProviderInstallationId.ToString("N"), "defer-selection"], fresh.Options.Select(x => x.Id).ToArray());
+        if (feasible)
+        {
+            Assert.Equal([provider.Eligibility.ProviderInstallationId.ToString("N"), "defer-selection"], fresh.Options.Select(x => x.Id).ToArray());
+            var selected = Assert.Single(fresh.TypeData!.Value.Deserialize<PipelineSelectionOptions>(JsonSerializerOptions.Web)!.PipelineChoices);
+            Assert.Equal(fresh.RecommendedOptionId, selected.Key);
+            Assert.Equal(provider.Eligibility.ProviderInstallationId, selected.Value.Build.ProviderInstallationId);
+            Assert.Equal(definition.Id, selected.Value.Build.ToolchainDefinitionId);
+            Assert.Equal(currentRecipe, selected.Value.Build.RecipeKey);
+            Assert.Equal("web", selected.Value.Build.TargetKey);
+            Assert.Equal("dist", selected.Value.WebRoot);
+        }
         else { Assert.DoesNotContain("Unresolved dependency", fresh.Summary); Assert.Contains("Unresolved dependency", fresh.TypeData!.Value.GetRawText());
             Assert.Contains(fresh.Options, o => o.Id == "provide-direction"); }
     }

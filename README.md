@@ -1,4 +1,4 @@
-# Director 0.17.0
+# Director 0.17.1
 
 Marcus can resume a returned staffing revision under the existing manager recovery process. [Release notes](releases/0.16.6.md)
 
@@ -173,6 +173,6 @@ extension edit, refresh the matching SHA-256 in `extensions/video-game/extension
 `python3 scripts/verify-bundled-extension.py --self-test`. CI and release jobs verify exact bytes;
 line endings and unexpected source edits cannot bypass provenance checks.
 
-## Project pipelines (0.17.0)
+## Project pipelines (0.17.1)
 
 Offer the current development build on explicit project requests. Keep verified gameplay invitations separate. Review `platform.pipeline.read.v1` when updating the installation.
