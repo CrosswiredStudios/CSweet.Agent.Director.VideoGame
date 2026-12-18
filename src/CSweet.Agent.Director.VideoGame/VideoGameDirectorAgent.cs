@@ -35,7 +35,7 @@ public sealed partial class VideoGameDirectorAgent : CSweetManagerAgentBase
     ];
 
     public override string AgentId => "com.csweet.video-game-director";
-    public override string Version => "0.17.2";
+    public override string Version => "0.18.0";
 
     protected override AgentConfigurationBuilder Configure(AgentConfigurationBuilder builder) => builder
         .LlmProvider("llmProviderId", "LLM provider", required: true,
@@ -1744,7 +1744,7 @@ public sealed partial class VideoGameDirectorAgent : CSweetManagerAgentBase
         }
         var handoffSaved = await SaveStateAsync(state, revision, reviewId,
             $"vision-handoff:{state.AcceptedVision!.Digest}", context, cancellationToken);
-        // Planning starts with the accepted vision. Toolchain and asset decisions gate dependent work only.
+        // Planning starts with the accepted vision. Pipeline and asset decisions gate dependent work only.
         await QueueProductionCommitmentsAsync(handoffSaved.State, context, cancellationToken);
         if (isNewTeamMilestone && Guid.TryParse(context.Identity?.ManagerEmployeeId, out var superiorId))
             await context.Platform.Communication.SendDirectMessageAsync(
@@ -2838,7 +2838,7 @@ public sealed partial class VideoGameDirectorAgent : CSweetManagerAgentBase
             ReporterOrganizationUserId = Guid.TryParse(context.Identity?.EmployeeId, out var employeeId) ? employeeId : null,
             ReporterDisplayName = context.Identity?.DisplayName,
             ReporterRole = context.Identity?.RoleName ?? "Video Game Director",
-            Markdown = $"## {state.WorkingTitle ?? "Video Game"}\n\n- Workstream: `{state.WorkstreamId?.ToString("D") ?? "intake"}`\n- Board: `{state.BoardId?.ToString("D") ?? "pending"}`\n- Phase: **{state.Phase}**\n- Accepted artifact revision: `{state.AcceptedVision?.ArtifactRevisionId.ToString("D") ?? "pending"}`\n- Accepted digest: `{state.AcceptedVision?.ArtifactRevisionHash ?? "pending"}`\n- Producer: `{state.ProducerEmployeeId?.ToString("D") ?? "pending"}`\n- Required specialists active: **{state.SpecialistEmployeeIds.Count}**\n- Asset strategy: **{state.AssetStrategyMode ?? "pending"}**\n- Toolchain recipe: `{state.SelectedToolchainRecipeKey ?? "pending"}`\n- Subordinate reports incorporated: **{state.SubordinateReports.Count}**",
+            Markdown = $"## {state.WorkingTitle ?? "Video Game"}\n\n- Workstream: `{state.WorkstreamId?.ToString("D") ?? "intake"}`\n- Board: `{state.BoardId?.ToString("D") ?? "pending"}`\n- Phase: **{state.Phase}**\n- Accepted artifact revision: `{state.AcceptedVision?.ArtifactRevisionId.ToString("D") ?? "pending"}`\n- Accepted digest: `{state.AcceptedVision?.ArtifactRevisionHash ?? "pending"}`\n- Producer: `{state.ProducerEmployeeId?.ToString("D") ?? "pending"}`\n- Required specialists active: **{state.SpecialistEmployeeIds.Count}**\n- Asset strategy: **{state.AssetStrategyMode ?? "pending"}**\n- Toolchain recipe: `{state.SelectedToolchainRecipeKey ?? "project-managed"}`\n- Subordinate reports incorporated: **{state.SubordinateReports.Count}**",
             Severity = ownDecisions.Any() || subordinateBlockers.Count > 0 ? "Urgent" : "Routine"
         };
     }

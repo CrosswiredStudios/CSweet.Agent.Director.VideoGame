@@ -49,7 +49,7 @@ public sealed partial class VideoGameDirectorAgent
         {
             await QueueProductionCommitmentsAsync(state, context, token);
             await WakeProductionCommitmentAsync(state, VideoGameDecisionTypeKeys.ToolchainSelection, context, token);
-            await stream.CommitAsync("Build-runner setup belongs to platform administration and technical delivery. I retained the project build-readiness work. Open [Build runners](/settings/toolchains) to install a provider and certify the exact provider/image combination. Installation and certification must be verified before build capacity is ready. Approval alone does not schedule setup or establish build capacity.", token);
+            await stream.CommitAsync("I retained the project build-readiness work. The team can propose a repository pipeline and choose tools for its compute environment. Review the pipeline and any tool or library requests in Project Delivery. Only an explicit software delegation lets an agent decide.", token);
             return true;
         }
         if (route.Owner is "creative" or "delivery")

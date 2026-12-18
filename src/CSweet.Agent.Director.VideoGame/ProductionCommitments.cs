@@ -14,12 +14,16 @@ public sealed partial class VideoGameDirectorAgent
         AgentRuntimeContext context, CancellationToken token)
     {
         if (state.WorkstreamId is not { } project || state.AcceptedVision is not { } vision) return;
-        foreach (var kind in new[] { "assets", "toolchain" })
+        var legacy = state.ToolchainSelectionDecisionId.HasValue || state.ToolchainBlockerDecisionId.HasValue ||
+            state.ToolchainFeasibilitySessionId.HasValue;
+        foreach (var kind in new[] { "assets", legacy ? "toolchain" : "pipeline" })
         {
             var correlation = $"{ProductionCommitmentPrefix}{kind}:{project:N}:{vision.Digest}";
             await context.Platform.PersonalTodo.AddAsync(new AddPersonalTodoItemRequest(
-                kind == "assets" ? "Resolve the project asset strategy" : "Resolve certified toolchain and technical feasibility",
+                kind == "assets" ? "Resolve the project asset strategy" :
+                kind == "pipeline" ? "Track the project build pipeline" : "Resolve certified toolchain and technical feasibility",
                 kind == "assets" ? "Select and record the asset strategy within approved project authority. Missing authority or provider readiness must remain an explicit blocker."
+                    : kind == "pipeline" ? "Check the team’s delivery plan. The team can choose its environment, tools and checks. Track setup separately from product work. Software use requires recorded approval."
                     : "Obtain exact Technical Director feasibility and select a certified toolchain. Wait for missing technical leadership or capacity without blocking project documentation and staffing discovery.",
                 "Medium", null, correlation, SourceConversationId: vision.ConversationId,
                 SourceMessageId: vision.MessageId, CorrelationId: correlation)
@@ -37,6 +41,23 @@ public sealed partial class VideoGameDirectorAgent
             return PersonalTodoResult.Blocked("An approved project and accepted direction are required for production decisions.");
         try
         {
+            if (item.CorrelationId!.StartsWith(ProductionCommitmentPrefix + "pipeline:", StringComparison.Ordinal))
+            {
+                var project = current.State.WorkstreamId.Value;
+                var snapshot = await context.Platform.Pipelines.ReadAsync(project, token);
+                if (snapshot.WorkstreamId != project) return PersonalTodoResult.Blocked("Pipeline scope changed.");
+                if (snapshot.Readiness?.Status == "SourceOnly")
+                    return PersonalTodoResult.Completed("The owner selected independent source review.");
+                var binding = snapshot.Definitions.FirstOrDefault(x => x.Status == "Active");
+                if (binding != null)
+                    return PersonalTodoResult.Completed($"Project pipeline revision {binding.Revision} is active. Build and QA results remain separate.");
+                var latest = snapshot.Definitions.OrderByDescending(x => x.Revision).FirstOrDefault();
+                return PersonalTodoResult.WaitingUntil(DateTimeOffset.UtcNow.AddHours(4),
+                    latest == null ? "Waiting for the team’s repository pipeline or an explicit source review decision."
+                        : $"Pipeline revision {latest.Revision} is {latest.Status}. Review activation in Project Delivery.",
+                    null, new(ProjectPipelineCapabilities.Changed, project,
+                        latest == null ? "missing" : $"{latest.Revision}:{latest.Status}"));
+            }
             if (current.State.ToolchainBlockerDecisionId is { } blockerId &&
                 item.CorrelationId!.StartsWith(ProductionCommitmentPrefix + "toolchain:", StringComparison.Ordinal))
             {
