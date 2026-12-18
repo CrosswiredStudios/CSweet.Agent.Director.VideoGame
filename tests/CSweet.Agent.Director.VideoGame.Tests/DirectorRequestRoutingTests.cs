@@ -98,6 +98,42 @@ public sealed class DirectorRequestRoutingTests
         Assert.Contains(state.AcceptedVision.ArtifactRevisionHash, sent.IntendedOutcome);
     }
 
+    [Fact, Trait("Category", "AgentHarness")]
+    public async Task NewProjectTracksRepositoryPipelineWithoutProviderSelection()
+    {
+        var j = new Journey();
+        var state = j.State;
+        var card = Empty<PersonalTodoItem>() with { Id = Guid.NewGuid(), BoardId = Guid.NewGuid(), Revision = 1,
+            OwnerOrganizationUserId = j.Director, WorkContext = new PersonalTodoWorkContext(WorkstreamId: j.Project),
+            CorrelationId = $"creative-production-decision:pipeline:{j.Project:N}:pitch", Title = "Track pipeline" };
+        var wake = new PersonalTodoAvailableEvent(j.Director, card.BoardId, card.Id);
+        PersonalTodoItem? available = card;
+        int completed = 0, waiting = 0;
+        bool active = false;
+        j.Runtime.RegisterCapability<AgentOperatingStateReadRequest, AgentOperatingStateReadResponse>(PlatformCapabilities.AgentOperatingStateRead,
+            (r, _) => Task.FromResult(new AgentOperatingStateReadResponse(new(Guid.NewGuid(), r.StateKey, "test", 1, "Active",
+                new Dictionary<string, string>(), [], "test", [], Guid.NewGuid(), JsonSerializer.SerializeToElement(state), 1, DateTimeOffset.UtcNow, DateTimeOffset.UtcNow))))
+            .RegisterCapability<ClaimPersonalTodoItemRequest, PersonalTodoClaim>(PersonalTodoCapabilities.Claim, (_, _) =>
+            { var item = available; available = null; return Task.FromResult(new PersonalTodoClaim(item)); })
+            .RegisterCapability<ReadProjectPipeline, ProjectPipelineSnapshot>(ProjectPipelineCapabilities.Read, (r, _) =>
+                Task.FromResult(new ProjectPipelineSnapshot(r.WorkstreamId, active ?
+                    [new PipelineDefinition(Guid.NewGuid(), 1, "Active", null, ".") { Execution = new() }] : [], [], null, null, null, 0)))
+            .RegisterCapability<DeferPersonalTodoItemRequest, PersonalTodoItem>(PersonalTodoCapabilities.Defer,
+                (_, _) => { waiting++; return Task.FromResult(card); })
+            .RegisterCapability<CompletePersonalTodoItemRequest, PersonalTodoItem>(PersonalTodoCapabilities.Complete,
+                (_, _) => { completed++; return Task.FromResult(card with { Status = "Completed" }); });
+        foreach (var ready in new[] { false, true })
+        {
+            available = card;
+            active = ready;
+            var host = new AgentTestHost(new VideoGameDirectorAgent(), j.Runtime);
+            var result = await host.DeliverEventAsync(PersonalTodoEvents.Available, wake, Guid.NewGuid());
+            Assert.True(result.Succeeded, result.Error);
+            Assert.Equal(1, waiting);
+            Assert.Equal(ready ? 1 : 0, completed);
+        }
+    }
+
     [Fact]
     public async Task BuildCapacityRequestRetainsReadinessWorkWithoutClaimingInstallationOrDelegatingToNaomi()
     {
@@ -105,7 +141,7 @@ public sealed class DirectorRequestRoutingTests
         j.Runtime.RegisterCapability<AddPersonalTodoItemRequest, PersonalTodoItem>(PersonalTodoCapabilities.Add,
             (r, _) => { count++; Assert.Equal(j.Project, r.WorkContext!.WorkstreamId); return Task.FromResult(Empty<PersonalTodoItem>()); });
         Assert.True(await j.Route("Enable the Node build runner.")); Assert.Equal(2, count);
-        Assert.Contains(j.Runtime.Progress, p => p.GetProperty("delta").GetString()!.Contains("certification must be verified"));
+        Assert.Contains(j.Runtime.Progress, p => p.GetProperty("delta").GetString()!.Contains("explicit software delegation"));
     }
 
     [Fact]

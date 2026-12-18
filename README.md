@@ -1,4 +1,6 @@
-# Director 0.17.2
+# Director 0.18.0
+
+New projects track the repository pipeline through Project Delivery. Tool and library use requires owner approval or explicit software delegation. Certified provider setup instructions apply only to legacy projects.
 
 Marcus can resume a returned staffing revision under the existing manager recovery process. [Release notes](releases/0.16.6.md)
 
@@ -72,7 +74,7 @@ Route post-pitch creative work through SDK tracked delegation. Require exact Nao
 CEO communication and material business decisions belong to the Video Game Director. Specialists preserve independent discipline evidence; no role may manufacture another role's acceptance.
 
 
-`CSweet.Agent.Director.VideoGame` / `com.csweet.video-game-director` version **0.17.2** is the business-wide video game leader, reporting to the CEO. The Chief of Staff recommends this role first for a game studio.
+`CSweet.Agent.Director.VideoGame` / `com.csweet.video-game-director` version **0.18.0** is the business-wide video game leader, reporting to the CEO. The Chief of Staff recommends this role first for a game studio.
 
 ## Responsibilities and approval flow
 

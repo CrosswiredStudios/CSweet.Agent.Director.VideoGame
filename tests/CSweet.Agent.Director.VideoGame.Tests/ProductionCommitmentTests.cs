@@ -287,7 +287,8 @@ public sealed class ProductionCommitmentTests
         await VideoGameDirectorAgent.QueueProductionCommitmentsAsync(state, context, default);
         Assert.Equal(2, tasks.Count);
         Assert.Contains(tasks.Values, x => x.Title.Contains("asset"));
-        Assert.Contains(tasks.Values, x => x.Title.Contains("toolchain"));
+        Assert.Contains(tasks.Values, x => x.Title.Contains("pipeline"));
+        Assert.DoesNotContain(tasks.Values, x => x.Title.Contains("toolchain"));
         Assert.All(tasks.Values, x => { Assert.Equal("Blocked", x.Status); Assert.Equal(state.WorkstreamId, x.WorkContext!.WorkstreamId); Assert.Equal("Medium", x.Priority); });
     }
 
