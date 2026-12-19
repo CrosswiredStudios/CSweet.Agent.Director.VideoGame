@@ -1,4 +1,6 @@
-# Director 0.18.0
+# Director 0.18.1
+
+Install this update before Producer 6.31.1 to let the manager reassess a returned QA staffing request on the original blocked task. The manager checks the current draft and outstanding QA responsibility before requesting a correction. [Release notes](releases/0.18.1.md)
 
 New projects track the repository pipeline through Project Delivery. Tool and library use requires owner approval or explicit software delegation. Certified provider setup instructions apply only to legacy projects.
 
@@ -74,7 +76,7 @@ Route post-pitch creative work through SDK tracked delegation. Require exact Nao
 CEO communication and material business decisions belong to the Video Game Director. Specialists preserve independent discipline evidence; no role may manufacture another role's acceptance.
 
 
-`CSweet.Agent.Director.VideoGame` / `com.csweet.video-game-director` version **0.18.0** is the business-wide video game leader, reporting to the CEO. The Chief of Staff recommends this role first for a game studio.
+`CSweet.Agent.Director.VideoGame` / `com.csweet.video-game-director` version **0.18.1** is the business-wide video game leader, reporting to the CEO. The Chief of Staff recommends this role first for a game studio.
 
 ## Responsibilities and approval flow
 

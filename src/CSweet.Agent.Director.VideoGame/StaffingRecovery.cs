@@ -14,7 +14,10 @@ public sealed partial class VideoGameDirectorAgent
         if (!recovery.PreviousRetry && work.Status == PersonalTodoStatuses.Blocked &&
             recovery.CurrentOperation is { Eligibility: "Unknown" } operation &&
             operation.ItemId == work.Id && operation.OwnerEmployeeId == work.OwnerOrganizationUserId &&
-            operation.FailedCapability == PersonalTodoCapabilities.Defer &&
+            (operation.FailedCapability == PersonalTodoCapabilities.Defer ||
+                operation is { FailureCode: "unknown", FailedCapability: null, FailureEventId: not null,
+                    OwnerInstallationId: not null } && recovery.PreviousReason is not null &&
+                operation.BoardId == work.WorkContext?.BoardId && work.WorkContext?.WorkItemId is null) &&
             work.WorkContext is { WorkstreamId: Guid project, TeamId: Guid team, BoardId: Guid board,
                 DecisionId: null, CoordinationSessionId: null } &&
             recovery.ProjectBoard?.Board is { IsArchived: false } current && current.Id == board &&
@@ -22,14 +25,32 @@ public sealed partial class VideoGameDirectorAgent
             Guid.TryParse(context.Identity?.EmployeeId, out var manager))
         {
             var history = await context.Platform.ReadResourceChangesAsync(new ResourceChangeReadRequest(), token);
-            var latest = history.Requests.Where(r => r.WorkstreamId == project && r.TeamId == team &&
-                r.RequesterOrganizationUserId == work.OwnerOrganizationUserId && r.ManagerOrganizationUserId == manager)
-                .OrderByDescending(r => r.CreatedAt).FirstOrDefault();
+            var latest = StaffingReviews.Latest(history.Requests, work.OwnerOrganizationUserId, manager, team, project);
             if (latest is { Status: "RevisionRequested" } && latest.Evidence.Any(e => e.Kind == "scope-capability-gap") &&
-                work.BlockReason?.Contains(latest.Id.ToString("D"), StringComparison.OrdinalIgnoreCase) == true)
+                work.BlockReason?.Contains(latest.Id.ToString("D"), StringComparison.OrdinalIgnoreCase) == true &&
+                (operation.FailedCapability == PersonalTodoCapabilities.Defer ||
+                    await HasOutstandingQualityRevisionAsync(latest, recovery.ProjectBoard, context, token)))
                 return new("Retry", "My staffing review still requests a revision from the current board manager. Reassess the original work against current assignments and return the corrected package for review. No hiring, grant or scope change is authorized.");
         }
         return await base.AssessWorkRecoveryAsync(recovery, context, token);
+    }
+
+    // Legacy business-level stops did not carry a capability code. The historical request ID
+    // alone cannot justify a retry. Require an outstanding delegation on the current draft.
+    private static async Task<bool> HasOutstandingQualityRevisionAsync(ResourceChangeRequestResponse returned,
+        WorkBoardDetail board, AgentRuntimeContext context, CancellationToken token)
+    {
+        if (returned.Deltas is not [{ ChangeKind: "Add", Role: { RoleKey: "game-quality-assurance", Headcount: 1 } }] ||
+            string.IsNullOrWhiteSpace(returned.DecisionComment)) return false;
+        var sprints = await context.Platform.Work.ListSprintsAsync(board.Board.Id, token);
+        if (sprints.Any(s => s.Status is "Active" or "Paused" or "AwaitingAcceptance")) return false;
+        var draft = sprints.Where(s => s.Status == "Planned").OrderBy(s => s.Sequence).ThenBy(s => s.Id).FirstOrDefault();
+        return draft is { CapacityPoints: null or 0 } && board.Items.Any(t =>
+            t.SprintId == draft.Id && t.ExecutionMode == WorkItemExecutionModes.Executable &&
+            t.Status is not ("Done" or "Completed" or "Cancelled") &&
+            t.Planning?.DelegationRecommendations.Any(d => d.StageKey == "quality" &&
+                d.RequiredRoleKey == "game-quality-assurance") == true &&
+            !t.StageAssignments.Any(a => a.StageKey == "quality" && a.AgentInstallationId.HasValue));
     }
 
     internal static async Task EnsureStaffingReplacementAsync(GameDirectorOperatingState state,
