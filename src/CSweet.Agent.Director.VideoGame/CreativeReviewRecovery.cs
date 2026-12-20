@@ -29,8 +29,8 @@ public sealed partial class VideoGameDirectorAgent
     }
 
     // Failures made after the owner's latest choice for this review; each choice gets a fresh bounded round.
-    internal static int CreativeReviewFailuresSince(IEnumerable<AgentCoordinationTurn> turns, Guid creative, DateTimeOffset? since) =>
-        turns.Count(x => x.SpeakerOrganizationUserId == creative && IsInvalidCreativeReview(x.Content) && (since is null || x.CreatedAt > since));
+    internal static int CreativeReviewFailuresSince(IEnumerable<AgentCoordinationTurn> turns, Guid creative, DateTimeOffset? since, CreativeReviewRequest? input = null) =>
+        turns.Count(x => x.SpeakerOrganizationUserId == creative && IsReviewDraftFailure(x, input) && (since is null || x.CreatedAt > since));
 
     // The latest owner choice for this review session, or null when none has been requested.
     private static async Task<(DecisionRecord? Latest, int Count)> ReadCreativeReviewDecisionAsync(Guid workstream, Guid sessionId,

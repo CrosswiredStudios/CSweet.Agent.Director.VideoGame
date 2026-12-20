@@ -121,15 +121,15 @@ public sealed class GameDirectorLifecycleTests
         Assert.Contains(intake.ToString("N"), keys[2]);
     }
 
-    [Fact]
-    public void DeterministicArtifactReviewRejectsPlaceholderAndUnstructuredContent()
+    [Theory]
+    [InlineData("  ", "insufficient-substance")]
+    [InlineData("TODO: replace this placeholder with a real design.", "placeholder-content")]
+    [InlineData("[insert schedule]", "placeholder-content")]
+    public void DeterministicArtifactReviewRejectsIncompleteDrafts(string content, string expected)
     {
-        var findings = VideoGameDirectorAgent.DeterministicArtifactFindings(
-            "TODO: replace this placeholder with a real design.");
-
-        Assert.Contains(findings, finding => finding.Code == "insufficient-substance" && finding.Blocking);
-        Assert.Contains(findings, finding => finding.Code == "placeholder-content" && finding.Blocking);
-        Assert.Contains(findings, finding => finding.Code == "missing-structure" && finding.Blocking);
+        var finding = Assert.Single(VideoGameDirectorAgent.DeterministicArtifactFindings(content));
+        Assert.Equal(expected, finding.Code);
+        Assert.True(finding.Blocking);
     }
 
     [Fact]

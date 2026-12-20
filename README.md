@@ -1,8 +1,10 @@
-# Director 0.19.0
+# Director 0.19.1
+
+[Version 0.19.1](releases/0.19.1.md) · The Director spells out production brief and review requirements, accepts concise documents that meet the approved scope, and checks that draft corrections belong to the original review.
 
 [Version 0.19.0](releases/0.19.0.md) · The Director offers the Producer a catalog of milestones and reviews its selection against the accepted scope. The proposal limits manager approval to selected routine milestones. Public launch remains an owner decision.
 
-Use with Producer 6.35.0 and Work Management Contracts 5.27.0.
+Use with Producer 6.35.1 and Work Management Contracts 5.27.0.
 
 Install this update before Producer 6.31.1 to let the manager reassess a returned QA staffing request on the original blocked task. The manager checks the current draft and outstanding QA responsibility before requesting a correction. [Release notes](releases/0.18.1.md)
 
@@ -80,7 +82,7 @@ Route post-pitch creative work through SDK tracked delegation. Require exact Nao
 CEO communication and material business decisions belong to the Video Game Director. Specialists preserve independent discipline evidence; no role may manufacture another role's acceptance.
 
 
-`CSweet.Agent.Director.VideoGame` / `com.csweet.video-game-director` version **0.19.0** is the business-wide video game leader, reporting to the CEO. The Chief of Staff recommends this role first for a game studio.
+`CSweet.Agent.Director.VideoGame` / `com.csweet.video-game-director` version **0.19.1** is the business-wide video game leader, reporting to the CEO. The Chief of Staff recommends this role first for a game studio.
 
 ## Responsibilities and approval flow
 

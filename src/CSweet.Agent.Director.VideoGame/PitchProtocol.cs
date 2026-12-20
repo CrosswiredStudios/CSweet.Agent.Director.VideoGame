@@ -62,9 +62,15 @@ internal static class PitchProtocol
     }
 
     public static bool CanPlan(ProducerReview review) => CollaborationActions.IsReady(review.Ready, review.Questions, [], review.Rationale) && ValidDocument(review.DraftMarkdown);
+    private static readonly string[] BriefHeadings =
+        ["Scope", "Player experience", "Non-goals", "Acceptance criteria", "Deliverables", "Constraints", "Risks", "Open questions"];
+    public static string BriefInstructions =>
+        $"For this full {DocumentType} brief use Markdown headings {string.Join(", ", BriefHeadings.Select(x => "## " + x))}. " +
+        $"Return {ReviewType} version 1.0, final page 1 keyed by the pitch digest. Include pitchDigest, documentId, revisionId, " +
+        "revisionSha256, ready, questions and rationale. Link the exact document references, including sourceEvidence " +
+        "when stored separately. Submit to the Director when ready with no remaining questions.";
     public static bool ValidDocument(string? markdown) => !string.IsNullOrWhiteSpace(markdown) &&
-        new[] { "Scope", "Player experience", "Non-goals", "Acceptance criteria", "Deliverables", "Constraints", "Risks", "Open questions" }
-            .All(heading => markdown.Contains($"## {heading}", StringComparison.OrdinalIgnoreCase));
+        BriefHeadings.All(heading => markdown.Contains($"## {heading}", StringComparison.OrdinalIgnoreCase));
     public static bool Matches(PitchReview review, PitchReply reply) => review.PitchDigest == reply.PitchDigest && CollaborationActions.CanAcceptHandoff(
             new(new(review.DocumentId, review.RevisionId, review.RevisionSha256), review.Ready, review.Questions, [], review.Rationale),
             new(new(reply.DocumentId, reply.RevisionId, reply.RevisionSha256), reply.Accepted, reply.Guidance, []));

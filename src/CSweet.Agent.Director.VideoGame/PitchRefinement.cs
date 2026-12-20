@@ -22,8 +22,10 @@ public sealed partial class VideoGameDirectorAgent
         var revision = document.Revisions.SingleOrDefault(x => x.Id == review.RevisionId);
         if (revision is null || revision.ContentSha256 != review.RevisionSha256 ||
             document.WorkstreamId != state.WorkstreamId || document.TeamId != state.TeamId ||
-            document.DocumentType != PitchProtocol.DocumentType || !PitchProtocol.ValidDocument(revision.Content))
+            document.DocumentType != PitchProtocol.DocumentType)
             return AgentCoordinationTurnResult.Blocked("Review requires the exact shared planning document for this project and team.");
+        if (!PitchProtocol.ValidDocument(revision.Content))
+            return AgentCoordinationTurnResult.Blocked("The submitted production brief is incomplete. " + PitchProtocol.BriefInstructions);
         var ownerWait = await ReadPitchOwnerWaitAsync(request, state, review, context, token);
         if (ownerWait is not null) return ownerWait;
         var sources = await VerifyProductionSourcesAsync(review, state, context, token);

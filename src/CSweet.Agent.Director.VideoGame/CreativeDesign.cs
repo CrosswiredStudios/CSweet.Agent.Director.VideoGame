@@ -7,6 +7,11 @@ namespace CSweet.Agent.Director.VideoGame;
 
 public sealed partial class VideoGameDirectorAgent
 {
+    private const string DesignReplyInstructions =
+        "Use any clear layout for video-game.gdd.v1. Return video-game.creative-design.result.v1, version 1.0, " +
+        "final page 1 keyed by pitchSha256, with pitchSha256, documentId, revisionId and revisionSha256. " +
+        "For an empty or incomplete generation return Blocked with video-game.creative-design.failure.v1 using the same key, " +
+        "workstreamId, teamId, pitchSha256, summary and code gdd.generation.empty or gdd.generation.incomplete.";
     private const string CreativeDesignRequestType = GameCreativeDesignProtocolV1.RequestType;
     private const string CreativeDesignResultType = GameCreativeDesignProtocolV1.ResultType;
 
@@ -26,7 +31,7 @@ public sealed partial class VideoGameDirectorAgent
             var session = await context.Platform.Communication.StartCoordinationAsync(new(
                 creative, "Develop creative direction and GDD", "Develop the exact approved pitch within its constraints.",
                 ["A GDD reviewed against the CEO-approved pitch"],
-                "Prepare the GDD and return its exact revision. Do not change approved platforms, budget or scope.",
+                "Prepare the GDD and return its exact revision. Do not change approved platforms, budget or scope. " + DesignReplyInstructions,
                 pitch.ConversationId, pitch.ChatTurnId, pitch.MessageId,
                 $"creative-design:{project:N}:{pitch.ArtifactRevisionId:N}",
                 CollaborationActions.WithDocuments(new(CreativeDesignRequestType, "1.0", pitch.ArtifactRevisionHash, 1, true,
@@ -65,7 +70,7 @@ public sealed partial class VideoGameDirectorAgent
                 .OrderByDescending(x => x.Ordinal).FirstOrDefault()?.Artifact;
             if (!request.IsFinalization && invalidDesign && retry is not null)
                 return AgentCoordinationTurnResult.Continue("Retry the complete GDD within the same approved pitch and retained review findings. " +
-                    "Correct the reported generation failure; do not resubmit the prior rejected revision.",
+                    "Correct the reported generation failure; do not resubmit the prior rejected revision. " + DesignReplyInstructions,
                     new(retry.Type, retry.SchemaVersion, retry.Key, retry.PageOrdinal, retry.IsFinalPage, retry.Payload));
             return AgentCoordinationTurnResult.Blocked("Creative design is blocked: " + latest.Content +
                 " The Video Game Director owns recovery in Communications after the Creative Director's reported cause is corrected; the prior draft and findings are retained. No new GDD revision was accepted.");

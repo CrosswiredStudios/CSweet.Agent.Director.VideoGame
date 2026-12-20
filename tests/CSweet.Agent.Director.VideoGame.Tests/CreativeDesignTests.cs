@@ -185,6 +185,73 @@ public sealed class CreativeDesignTests
         Assert.Equal("Prepare and share project documentation with the Producer", Assert.Single(handoffs).Title);
     }
 
+    [Theory, Trait("Category", "AgentHarness")]
+    [InlineData("QA verifica los controles el viernes tras la entrega del prototipo.", "accepted", 1)]
+    [InlineData("TODO: definir el calendario", "changes-required", 0)]
+    public async Task Independent_package_member_is_reviewed_without_a_private_outline(
+        string content, string expected, int expectedCalls)
+    {
+        var f = new Fixture(false, content);
+        await f.Configure();
+        var work = f.Request(false).WorkContext!;
+        var project = work.WorkstreamId;
+        var documentId = Guid.NewGuid();
+        var revisionId = Guid.NewGuid();
+        var hash = Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(content)));
+        var state = new GameDirectorOperatingState
+        {
+            WorkstreamId = project, TeamId = work.TeamId, CreativeDirectorEmployeeId = Guid.NewGuid(),
+            ManagerPreferences = new() { InvolvementMode = ManagerInvolvementMode.Delegated, InvolvementWasExplicit = true },
+            AcceptedVision = new(1, "pitch", "Document the controls check and its dependency.", Guid.NewGuid(),
+                Guid.NewGuid(), new string('a', 64), Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), DateTimeOffset.UtcNow)
+        };
+        var saved = new OperatingStateFixture(f.Runtime);
+        saved.Seed(VideoGameDirectorAgent.ProjectStateKey(project, null), state);
+        saved.Seed($"director-creative-review:{project:N}:{revisionId:N}:{state.AcceptedVision.ArtifactRevisionId:N}",
+            CreativeReviewFixture.Accepted(state, documentId, revisionId, hash));
+        var document = new ArtifactDocument(documentId, "Calendario", "independent.schedule.v1", "InReview",
+            revisionId, revisionId, null, null, null,
+            [new(revisionId, 1, null, content, hash, "Submitted", DateTimeOffset.UtcNow, null, null)])
+            { WorkstreamId = project, TeamId = work.TeamId };
+        var package = new ArtifactPackage(Guid.NewGuid(), "Planning", "planning.v1", 1, "Submitted",
+            [new(documentId, 1, document.DocumentType)], null) { WorkstreamId = project, TeamId = work.TeamId };
+        var modelCalls = 0;
+        f.Runtime.RegisterCapability<JsonElement, ArtifactPackage>(PlatformCapabilities.ArtifactPackageRead,
+            (_, _) => Task.FromResult(package));
+        f.Runtime.RegisterCapability<JsonElement, ArtifactDocument>(PlatformCapabilities.ArtifactRead,
+            (_, _) => Task.FromResult(document));
+        var approvals = new List<Guid>();
+        f.Runtime.RegisterCapability<JsonElement, ArtifactPackage>(PlatformCapabilities.ArtifactPackageDecide,
+            (request, _) =>
+            {
+                approvals.Add(request.GetProperty("packageId").GetGuid());
+                return Task.FromResult(package with { Status = "Approved" });
+            });
+        f.Runtime.RegisterCapability<StructuredArtifactDecisionRequest, ArtifactDocument>(PlatformCapabilities.ArtifactDecideV2,
+            (decision, _) => { f.SubmittedDecisions.Add(decision); return Task.FromResult(document); });
+        f.Runtime.RegisterCapability<JsonElement, JsonElement>(PlatformCapabilities.LlmChatStream, (call, _) =>
+        {
+            modelCalls++;
+            var messages = call.GetProperty("messages");
+            Assert.Contains("concise equivalent presentations", messages[0].GetProperty("text").GetString());
+            Assert.Contains(content, messages[1].GetProperty("text").GetString());
+            var review = new SemanticArtifactReview("accepted", "The owner, date and dependency are clear.", []);
+            return Task.FromResult(JsonSerializer.SerializeToElement(new { role = "assistant",
+                text = JsonSerializer.Serialize(review, JsonSerializerOptions.Web) }));
+        });
+        var host = new AgentTestHost(f.Agent, f.Runtime, f.Context.Identity,
+            businessId: work.OrganizationId.ToString(), installationId: Guid.NewGuid().ToString());
+        var submitted = new GenericResourceEvent(Guid.NewGuid(), DateTimeOffset.UtcNow, work, "package", package.Id,
+            1, package.PackageType, "submitted", JsonSerializer.SerializeToElement(new { memberArtifactIds = new[] { documentId } }));
+        var result = await host.DeliverEventAsync(WorkstreamEventNames.ArtifactPackageSubmittedV1, submitted, submitted.EventId);
+        Assert.True(result.Succeeded, result.ToString());
+        Assert.Equal(expectedCalls, modelCalls);
+        if (expected == "accepted") Assert.Equal(package.Id, Assert.Single(approvals));
+        else Assert.Empty(approvals);
+        var actual = Assert.Single(f.SubmittedDecisions);
+        Assert.Equal((documentId, revisionId, hash, expected), (actual.ArtifactId, actual.RevisionId, actual.RevisionDigest, actual.Disposition));
+    }
+
     private sealed class Fixture
     {
         // Super Awesome Games, 2026-11-12: this terminal reply followed a submitted GDD

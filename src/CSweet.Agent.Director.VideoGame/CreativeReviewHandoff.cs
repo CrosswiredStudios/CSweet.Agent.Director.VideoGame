@@ -13,7 +13,32 @@ public sealed partial class VideoGameDirectorAgent
     internal const string InvalidCreativeReview = "Creative review did not return actionable, consistent findings.";
     internal const string InvalidCreativeReviewReasonPrefix = InvalidCreativeReview + " Reason: ";
 
-    // The Creative Director may append the exact validation problem (" Reason: ...") after the fixed text.
+    private const string ReviewFailureType = "video-game.creative-review.failure.v1";
+    private const string ReviewReplyInstructions =
+        "Use version 1.0, final page 1 keyed by the document sha256. Return video-game.creative-review.result.v1 " +
+        "with the unchanged request and a review containing disposition, summary, findings[], requiredChanges[] and " +
+        "requiresDirector. For accepted use no changes and false. For changes-required give concrete changes and " +
+        "include findings when Director input is required. For escalate provide findings and set requiresDirector true. " +
+        "The checklist extension is optional. For a correctable local draft failure only, return Blocked with " +
+        "video-game.creative-review.failure.v1 carrying the unchanged request and code draft-correction-required:v1.";
+    private sealed record ReviewFailure(CreativeReviewRequest Request, string Code);
+
+    internal static bool IsReviewDraftFailure(AgentCoordinationTurn? turn, CreativeReviewRequest? input)
+    {
+        if (turn is not { Disposition: "Blocked" }) return false;
+        if (turn.Artifact is null) return IsInvalidCreativeReview(turn.Content);
+        if (input is null || turn.Artifact is not { Type: ReviewFailureType, SchemaVersion: "1.0",
+                PageOrdinal: 1, IsFinalPage: true, Payload.ValueKind: JsonValueKind.Object } artifact ||
+            artifact.Key != input.Sha256) return false;
+        try
+        {
+            var failure = artifact.Payload.Deserialize<ReviewFailure>(ProjectApprovalJson);
+            return failure?.Code == WorkExecutionDiagnostics.DraftCorrectionRequired && failure.Request == input;
+        }
+        catch (JsonException) { return false; }
+    }
+
+    // Retained sessions predating the typed failure artifact.
     internal static bool IsInvalidCreativeReview(string? content) => content == InvalidCreativeReview ||
         content?.StartsWith(InvalidCreativeReviewReasonPrefix, StringComparison.Ordinal) == true;
 
@@ -61,7 +86,7 @@ public sealed partial class VideoGameDirectorAgent
         }
         var reviewSession = await context.Platform.Communication.StartCoordinationAsync(new(creative,
             "Creative review of exact project evidence", input.Purpose, ["An evidence-backed creative disposition"],
-            "Return creative findings only. Do not approve budget, delivery, technical correctness, QA or launch.",
+            "Return creative findings only. Do not approve budget, delivery, technical correctness, QA or launch. " + ReviewReplyInstructions,
             pitch.ConversationId, pitch.ChatTurnId, pitch.MessageId, key + ":session",
             CollaborationActions.WithDocuments(new(CreativeReviewRequestType, "1.0", input.Sha256, 1, true,
                 JsonSerializer.SerializeToElement(input, ProjectApprovalJson)),
@@ -85,15 +110,15 @@ public sealed partial class VideoGameDirectorAgent
         if (initial is not null && request.Counterpart.OrganizationUserId == state.CreativeDirectorEmployeeId &&
             initial.WorkstreamId == state.WorkstreamId && initial.TeamId == state.TeamId &&
             initial.PitchSha256 == state.AcceptedVision?.ArtifactRevisionHash &&
-            target is { Disposition: "Blocked", Artifact: null } && IsInvalidCreativeReview(target.Content))
+            target is not null && IsReviewDraftFailure(target, initial))
         {
             var (latest, decisionCount) = await ReadCreativeReviewDecisionAsync(initial.WorkstreamId, request.SessionId, context, token);
             if (CreativeReviewHold(latest) is { } hold) return AgentCoordinationTurnResult.Blocked(hold);
-            var failures = CreativeReviewFailuresSince(request.Transcript, request.Counterpart.OrganizationUserId, CreativeReviewRoundStart(latest));
+            var failures = CreativeReviewFailuresSince(request.Transcript, request.Counterpart.OrganizationUserId, CreativeReviewRoundStart(latest), initial);
             var reason = InvalidCreativeReviewReason(target.Content) is { Length: > 0 } problem ? $" It was rejected because {problem}." : "";
             if (!request.IsFinalization && failures < CreativeReviewAttempts)
                 return AgentCoordinationTurnResult.Continue(
-                    $"Naomi, retry the exact creative review after the response-contract failure (attempt {failures + 1}/3).{reason} Return substantive findings and a consistent disposition; unresolved Director questions may accompany changes-required. Do not approve incomplete evidence.",
+                    $"Naomi, retry the exact creative review after the response-contract failure (attempt {failures + 1}/3).{reason} Return substantive findings and a consistent disposition; unresolved Director questions may accompany changes-required. Do not approve incomplete evidence. " + ReviewReplyInstructions,
                     request.Transcript.First(x => x.Artifact?.Type == CreativeReviewRequestType).Artifact is { } original
                         ? new(CreativeReviewRequestType, "1.0", initial.Sha256, 1, true, original.Payload) : null);
             if (request.IsFinalization)
@@ -101,8 +126,8 @@ public sealed partial class VideoGameDirectorAgent
             // The round is used up: the owner chooses whether to retry, revise the brief or keep it paused.
             return await RaiseCreativeReviewDecisionAsync(request, initial, InvalidCreativeReviewReason(target.Content), decisionCount, context, token);
         }
-        var artifact = request.Transcript.LastOrDefault(x => x.SpeakerOrganizationUserId == state.CreativeDirectorEmployeeId &&
-            x.Artifact?.Type == CreativeReviewResultType)?.Artifact;
+        // A later blocker or unknown response must never expose an older passing receipt.
+        var artifact = target is { Disposition: not "Blocked", Artifact.Type: CreativeReviewResultType } ? target.Artifact : null;
         var receipt = artifact?.Payload.Deserialize<CreativeReviewReceipt>(ProjectApprovalJson);
         if (initial is null || receipt is null || initial != receipt.Request || request.Counterpart.OrganizationUserId != state.CreativeDirectorEmployeeId ||
             initial.WorkstreamId != state.WorkstreamId || initial.TeamId != state.TeamId || artifact!.Key != initial.Sha256 ||
@@ -151,15 +176,14 @@ public sealed partial class VideoGameDirectorAgent
         var session = await context.Platform.Communication.ReadCoordinationAsync(sessionId, token);
         if (session.Status != "Blocked" || session.Initiator.OrganizationUserId.ToString("D") != context.Identity?.EmployeeId) return;
         var last = session.Turns.LastOrDefault(x => x.SpeakerOrganizationUserId == session.Target.OrganizationUserId);
-        if (last is not { Disposition: "Blocked", Artifact: null } || !IsInvalidCreativeReview(last.Content)) return;
         var input = session.Turns.FirstOrDefault(x => x.SpeakerOrganizationUserId == session.Initiator.OrganizationUserId &&
             x.Artifact?.Type == CreativeReviewRequestType)?.Artifact?.Payload.Deserialize<CreativeReviewRequest>(ProjectApprovalJson);
-        if (input is null || input.WorkstreamId != session.WorkContext?.WorkstreamId || input.TeamId != session.WorkContext?.TeamId) return;
+        if (input is null || !IsReviewDraftFailure(last, input) || input.WorkstreamId != session.WorkContext?.WorkstreamId || input.TeamId != session.WorkContext?.TeamId) return;
         // While the owner's choice is pending or says not to retry, nothing resumes. A used-up round with no pending
         // choice (for example one blocked before owner decisions existed) resumes once so my turn raises that choice.
         var (latest, _) = await ReadCreativeReviewDecisionAsync(input.WorkstreamId, session.Id, context, token);
         if (CreativeReviewHold(latest) is not null) return;
-        var exhausted = CreativeReviewFailuresSince(session.Turns, session.Target.OrganizationUserId, CreativeReviewRoundStart(latest)) >= CreativeReviewAttempts;
+        var exhausted = CreativeReviewFailuresSince(session.Turns, session.Target.OrganizationUserId, CreativeReviewRoundStart(latest), input) >= CreativeReviewAttempts;
         var current = await ReadStateByKeyAsync(ProjectStateKey(input.WorkstreamId, null), context, token);
         if (current.State.CreativeDirectorEmployeeId != session.Target.OrganizationUserId ||
             current.State.HandoffSessionId != input.ParentSessionId || current.State.AcceptedVision is not { } pitch ||
