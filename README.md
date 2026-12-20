@@ -1,6 +1,8 @@
-# Director 0.18.2
+# Director 0.19.0
 
-[Version 0.18.2](releases/0.18.2.md) uses Agent SDK 5.66.0 to retry transient lease renewal failures within the confirmed lease.
+[Version 0.19.0](releases/0.19.0.md) · The Director offers the Producer a catalog of milestones and reviews its selection against the accepted scope. The proposal limits manager approval to selected routine milestones. Public launch remains an owner decision.
+
+Use with Producer 6.35.0 and Work Management Contracts 5.27.0.
 
 Install this update before Producer 6.31.1 to let the manager reassess a returned QA staffing request on the original blocked task. The manager checks the current draft and outstanding QA responsibility before requesting a correction. [Release notes](releases/0.18.1.md)
 
@@ -10,7 +12,7 @@ Marcus can resume a returned staffing revision under the existing manager recove
 
 When Marcus's project identity or baseline document review comes back malformed, he tells the model exactly what was wrong and asks once for a corrected answer. [Release notes](releases/0.15.6.md)
 
-Run `dotnet test -c Release --filter Category=AgentHarness` from the repository root to exercise the Director's review of a Producer pitch. The cases cover an owner decision about licensed audio and rejection of a mismatched brief hash. They use a scripted model and platform through the packed `CSweet.Agent.Testing` host. Standalone restore requires a feed containing both `CSweet.Agent.SDK` and `CSweet.Agent.Testing` 5.46.1. [Pilot measurements](docs/pitch-review-harness-pilot.md) · [Release notes](releases/0.14.3.md)
+Run `dotnet test -c Release --filter Category=AgentHarness` from the repository root to exercise the Director's review of a Producer pitch. The cases cover an owner decision about licensed audio and rejection of a mismatched brief hash. They use a scripted model and platform through the packed `CSweet.Agent.Testing` host. Standalone restore requires a feed containing both `CSweet.Agent.SDK` and `CSweet.Agent.Testing` 5.68.0. [Pilot measurements](docs/pitch-review-harness-pilot.md) · [Release notes](releases/0.14.3.md)
 
 # Director 0.14.2
 
@@ -78,7 +80,7 @@ Route post-pitch creative work through SDK tracked delegation. Require exact Nao
 CEO communication and material business decisions belong to the Video Game Director. Specialists preserve independent discipline evidence; no role may manufacture another role's acceptance.
 
 
-`CSweet.Agent.Director.VideoGame` / `com.csweet.video-game-director` version **0.18.2** is the business-wide video game leader, reporting to the CEO. The Chief of Staff recommends this role first for a game studio.
+`CSweet.Agent.Director.VideoGame` / `com.csweet.video-game-director` version **0.19.0** is the business-wide video game leader, reporting to the CEO. The Chief of Staff recommends this role first for a game studio.
 
 ## Responsibilities and approval flow
 

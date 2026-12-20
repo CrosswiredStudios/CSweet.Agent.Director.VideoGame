@@ -35,7 +35,7 @@ public sealed partial class VideoGameDirectorAgent : CSweetManagerAgentBase
     ];
 
     public override string AgentId => "com.csweet.video-game-director";
-    public override string Version => "0.18.2";
+    public override string Version => "0.19.0";
 
     protected override AgentConfigurationBuilder Configure(AgentConfigurationBuilder builder) => builder
         .LlmProvider("llmProviderId", "LLM provider", required: true,
@@ -2304,10 +2304,11 @@ public sealed partial class VideoGameDirectorAgent : CSweetManagerAgentBase
                 ["Remappable controls", "Readable presentation", "Adjustable challenge and assistance"],
                 []);
             var now = DateTimeOffset.UtcNow;
+            var (candidates, gateActions) = OfferMilestones(now);
             var projectPlan = new WorkstreamPlanProposalV2Request(
                 workingTitle,
                 projectIdentity.Description,
-                ["A runnable game fulfills the accepted player promise.", "Creative, technical, quality, accessibility, and release gates have accepted evidence.", "Public launch occurs only after explicit human approval."],
+                ["A runnable game fulfills the accepted player promise.", "The selected milestones have accepted evidence for the approved scope.", "Public launch occurs only after explicit human approval."],
                 VideoGameLifecyclePhases.Concept,
                 producerId,
                 teamId,
@@ -2327,9 +2328,9 @@ public sealed partial class VideoGameDirectorAgent : CSweetManagerAgentBase
                     0.05m, 14,
                     typeof(VideoGameRoleKeys).GetFields().Where(x => x.IsLiteral).Select(x => (string)x.GetRawConstantValue()!).ToList(),
                     ["funding-exception", "material-strategy-change", "legal-commitment", "publication", "launch", "sunset"],
-                    ["creative-review", "work-planning", "routine-staffing", "build", "validation", "preview", "evaluation", "gate-submit", ProductionStrategyAuthority, CertifiedToolchainAuthority],
+                    ["creative-review", "work-planning", "routine-staffing", "build", "validation", "preview", "evaluation", ProductionStrategyAuthority, CertifiedToolchainAuthority, .. gateActions],
                     null),
-                BuildLifecycleMilestones(now),
+                candidates,
                 [new EvidenceReference("artifact", projectVision.ArtifactId,
                     projectVision.ArtifactRevisionId, projectVision.ArtifactRevisionHash,
                     VideoGameArtifactTypeKeys.Vision, "Accepted")]);
@@ -2339,7 +2340,7 @@ public sealed partial class VideoGameDirectorAgent : CSweetManagerAgentBase
                 ProjectFoundationPayload(projectPlan, projectVision.ConversationId, projectIdentity)), projectPlan.InitialEvidence.Where(x => x.Kind == "artifact").Select(x => new CollaborationDocumentReference(x.ResourceId, x.RevisionId!.Value, x.Digest!)).ToArray());
             const string foundationSubject = "Propose the accepted game project";
             const string foundationObjective = "Prepare a project proposal from the accepted direction for manager review.";
-            const string foundationMessage = "Analyze the project template and accepted evidence. Preserve the inferred game title and product description. Submit the project proposal as Producer and return its approval ID for my review.";
+            const string foundationMessage = "Select the applicable milestones from the template based on the accepted scope. Preserve the inferred game title and product description. Submit the project proposal as Producer and return its approval ID for my review.";
             IReadOnlyList<string> foundationCriteria = ["An exact project proposal is reviewed by its assigned manager"];
             AgentCoordinationSession? projectSession = null;
             // With the game board open, the proposal is a board collaboration: a retry of a blocked
@@ -2417,6 +2418,16 @@ public sealed partial class VideoGameDirectorAgent : CSweetManagerAgentBase
 
         // Documentation and staffing discovery precede the Producer-owned team board.
         return (state, revision, true);
+    }
+
+    internal static (IReadOnlyList<WorkstreamMilestoneProposal> Candidates, IReadOnlyList<string> GateActions)
+        OfferMilestones(DateTimeOffset now)
+    {
+        var candidates = BuildLifecycleMilestones(now);
+        var delegated = candidates.Where(m => !m.RequiredReviewerRoleKeys.Contains("human-owner"))
+            .Select(m => WorkstreamGatePolicy.Decide(m.Key));
+        return (candidates, ["gate-submit", WorkstreamGatePolicy.Managed,
+            WorkstreamGatePolicy.Build(VideoGameArtifactTypeKeys.RunnableBuild), .. delegated]);
     }
 
     internal static IReadOnlyList<WorkstreamMilestoneProposal> BuildLifecycleMilestones(DateTimeOffset visionApprovedAt) =>

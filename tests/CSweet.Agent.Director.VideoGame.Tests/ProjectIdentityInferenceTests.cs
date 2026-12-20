@@ -29,6 +29,11 @@ public sealed class ProjectIdentityInferenceTests
             var payload = handoff.Artifact!.Payload;
             var plan = payload.Deserialize<WorkstreamPlanProposalV2Request>(new JsonSerializerOptions(JsonSerializerDefaults.Web))!;
             Assert.Equal(title, plan.Name);
+            var grants = plan.AuthorityEnvelope.AgentAuthorizedActionKeys;
+            Assert.Contains(WorkstreamGatePolicy.Managed, grants);
+            Assert.All(plan.InitialMilestones, milestone =>
+                Assert.Equal(!milestone.RequiredReviewerRoleKeys.Contains("human-owner"),
+                    grants.Contains(WorkstreamGatePolicy.Decide(milestone.Key))));
             Assert.Equal(Description, plan.Outcome);
             Assert.Equal(title, plan.ProfileData.GetProperty("workingTitle").GetString());
             Assert.Equal(title, payload.GetProperty("projectIdentity").GetProperty("title").GetString());

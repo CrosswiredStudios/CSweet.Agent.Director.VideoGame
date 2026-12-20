@@ -105,7 +105,10 @@ public sealed partial class VideoGameDirectorAgent
                 prose that claims otherwise; a previous review's mistaken ownership demand is not policy.
                 The authority envelope is a ceiling, not an approved hiring plan. The Producer may narrow
                 authorizedStaffingRoleKeys to the accepted scope but cannot expand them. Hires still require
-                governed staffing approval. Milestone evidence type keys are fixed profile contracts: ask
+                governed staffing approval. Review the selected milestones against the actual deliverable and risks. Request revision if a
+                required outcome is missing or the plan imposes unrelated production or launch work. A prototype
+                can end at prototype validation. Public launch always requires a human owner. Routine manager
+                decisions apply only to selected non-owner gates. Milestone evidence type keys are fixed: ask
                 for project-specific acceptance criteria, not removal or renaming of those keys. For a
                 desktop-web game, certification means scoped browser acceptance; performance evidence may
                 be ordinary play observation when profiling or stress testing is explicitly excluded.
