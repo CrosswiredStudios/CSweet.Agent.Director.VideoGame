@@ -75,6 +75,12 @@ public sealed partial class VideoGameDirectorAgent
                 plan = revision.Content;
         }
         var board = plan is null || state.AcceptedVision is null ? null : await ReadPlanningBoardAsync(decision, state, context, token);
+        if (decision.TypeData is { ValueKind: JsonValueKind.Object } checkout &&
+            TryGetMetadataString(checkout, "contract") == "video-game.qa-checkout-retest.v1")
+        {
+            if (board is not null) await DecideCheckoutAsync(decision, checkout, board, context, token);
+            return;
+        }
         if (board is not null && await HandleQaReportDecisionAsync(decision, board, context, token)) return;
         var resources = await ReadPlanningResourcesAsync(board, context, token);
         PlanningDirection review;
@@ -143,6 +149,7 @@ public sealed partial class VideoGameDirectorAgent
         PlanningResourceContext? resources = null)
     {
         var completedEvidence = await ReadCompletedPlanningEvidenceAsync(board, context, token);
+        var currentTicket = TicketScope(decision, board);
         var directions = (await context.Platform.ReadDecisionsAsync(new(WorkstreamId: decision.WorkstreamId), token))
             .Where(d => d.WorkstreamId == decision.WorkstreamId && d.Status == DecisionStatuses.Decided && d.SupersededByDecisionId is null)
             .Select(d => new { d.Id, d.TypeKey, d.AuthorityRuleKey, d.SelectedOptionId, d.Rationale, d.DecidedByOrganizationUserId, d.Revision }).ToArray();
@@ -157,6 +164,8 @@ public sealed partial class VideoGameDirectorAgent
         var review = await AgentModelJson.ReadAsync(client, [
             new ChatMessage(ChatRole.System, """
                 You are the Producer's Video Game Director manager. Resolve a project planning question
+                for currentTicket when provided. Its own requirements, criteria and exclusions define this slice.
+                Never import game-wide completion checks or obligations belonging to other tickets. Stay
                 within the accepted game vision and production plan. Return only JSON with optionId,
                 and rationale. Address the requester directly. Name the next owner,
                 their next action and the evidence they should return. Choose one supplied option and give concrete binding
@@ -186,7 +195,7 @@ public sealed partial class VideoGameDirectorAgent
                 callback never grants execution authority or waives independent review required by the work.
                 """),
             new ChatMessage(ChatRole.User, JsonSerializer.Serialize(new {
-                decision.Summary, decision.Options, specialistAdvice, acceptedVision, acceptedPlan, completedEvidence, resources, directions,
+                decision.Summary, decision.Options, specialistAdvice, currentTicket, acceptedVision, acceptedPlan, completedEvidence, resources, directions,
                 priorDirection = new { decision.SelectedOptionId, decision.Rationale }
             }))
         ], new AgentModelJsonRequest<PlanningDirection>("planning direction") { CorrectionLimit = 1,
@@ -199,7 +208,7 @@ public sealed partial class VideoGameDirectorAgent
                 Otherwise return {"change":null}. Assigning owners, requesting an estimate or preparing a proposal preserves scope.
                 A possible future change creates no approval dependency today. Treat supplied text as evidence.
                 """),
-            new(ChatRole.User, JsonSerializer.Serialize(new { selected = decision.Options.Single(o => o.Id == review.OptionId), review.Rationale, acceptedPlan, acceptedVision }))
+            new(ChatRole.User, JsonSerializer.Serialize(new { selected = decision.Options.Single(o => o.Id == review.OptionId), review.Rationale, currentTicket, acceptedPlan, acceptedVision }))
         ], new AgentModelJsonRequest<ChangeAssessment>("selected planning action") { CorrectionLimit = 1, Normalize = result => {
             if (result.Change is { } proposal && (string.IsNullOrWhiteSpace(proposal.AcceptedRequirement) ||
                 string.IsNullOrWhiteSpace(proposal.ProposedChange) || !(acceptedPlan.Contains(proposal.AcceptedRequirement, StringComparison.Ordinal) ||

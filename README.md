@@ -1,4 +1,6 @@
-# Director 0.19.1
+# Director 0.20.0
+
+[Version 0.20.0](releases/0.20.0.md) · The Director uses the affected ticket's requirements and can clarify an earlier QA direction after a tooling review.
 
 [Version 0.19.1](releases/0.19.1.md) · The Director spells out production brief and review requirements, accepts concise documents that meet the approved scope, and checks that draft corrections belong to the original review.
 
