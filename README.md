@@ -1,4 +1,6 @@
-# Director 0.20.0
+# Director 0.21.0
+
+[Version 0.21.0](releases/0.21.0.md) · The Director checks the approved pitch inside a production bundle and asks the owner once to correct a duplicate requirement. The Director also verifies a nominated repository deployment against its current development site and completed evaluation.
 
 [Version 0.20.0](releases/0.20.0.md) · The Director uses the affected ticket's requirements and can clarify an earlier QA direction after a tooling review.
 

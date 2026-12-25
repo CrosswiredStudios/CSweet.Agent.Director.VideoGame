@@ -290,12 +290,30 @@ public sealed partial class VideoGameDirectorAgent
     private static async Task<bool> DemoStillPlayableAsync(DemoNomination candidate, AgentRuntimeContext context, CancellationToken ct) =>
         await ReadPlayableBuildAsync(candidate, context, ct) != null;
 
-    private static async Task<DeliveryBuildV2?> ReadPlayableBuildAsync(DemoNomination candidate, AgentRuntimeContext context, CancellationToken ct)
+    private sealed record VerifiedDemo(DateTimeOffset CreatedAt);
+
+    private static async Task<VerifiedDemo?> ReadPlayableBuildAsync(DemoNomination candidate, AgentRuntimeContext context, CancellationToken ct)
     {
         var build = (await context.Platform.ReadBuildsAsync(new(candidate.BuildId, candidate.ProjectId), ct)).SingleOrDefault();
-        if (build?.Status != DeliveryBuildStatuses.Succeeded || build.Id != candidate.BuildId || build.WorkstreamId != candidate.ProjectId ||
-            build.SourceRevision != candidate.Commit || build.Provenance?.SourceRevision != candidate.Commit) return null;
-        if (!build.Outputs.Any(f => f.RelativePath == "index.html" && f.ContentType.Split(';')[0].Trim().Equals("text/html", StringComparison.OrdinalIgnoreCase)))
+        DateTimeOffset created;
+        if (build == null)
+        {
+            var snapshot = await context.Platform.Pipelines.ReadAsync(candidate.ProjectId, ct);
+            if (snapshot.WorkstreamId != candidate.ProjectId || snapshot.Development is not { } site ||
+                site.BuildId != candidate.BuildId || site.CommitSha != candidate.Commit ||
+                !snapshot.Definitions.Any(d => d.Status == "Active" && d.RepositoryId == site.RepositoryId &&
+                    d.WebRoot != null && d.Execution != null) ||
+                snapshot.Runs.SingleOrDefault(r => r.BuildId == site.BuildId && r.CommitSha == site.CommitSha &&
+                    r.RepositoryId == site.RepositoryId && r.Status == "Succeeded") is not { } run) return null;
+            created = run.CreatedAt;
+        }
+        else
+        {
+            if (build.Status != DeliveryBuildStatuses.Succeeded || build.Id != candidate.BuildId || build.WorkstreamId != candidate.ProjectId ||
+                build.SourceRevision != candidate.Commit || build.Provenance?.SourceRevision != candidate.Commit) return null;
+            created = build.CreatedAt;
+        }
+        if (build != null && !build.Outputs.Any(f => f.RelativePath == "index.html" && f.ContentType.Split(';')[0].Trim().Equals("text/html", StringComparison.OrdinalIgnoreCase)))
         {
             var deployed = (await context.Platform.Pipelines.ReadAsync(candidate.ProjectId, ct)).Development;
             if (deployed?.BuildId != build.Id || deployed.CommitSha != candidate.Commit) return null;
@@ -305,7 +323,7 @@ public sealed partial class VideoGameDirectorAgent
             evidence.TypeKey != "video-game.playtest.v1" || evidence.Status != "Completed" ||
             !evidence.Evidence.Any(r => r.ResourceId == candidate.BuildId && r.Digest == candidate.Commit && r.Status == "Passed")) return null;
         var checks = await context.Platform.ReadValidationsAsync(new(BuildId: candidate.BuildId, WorkstreamId: candidate.ProjectId), ct);
-        return checks.All(c => c.BuildId == candidate.BuildId && c.WorkstreamId == candidate.ProjectId && c.Status is not ("Failed" or "Blocked")) ? build : null;
+        return checks.All(c => c.BuildId == candidate.BuildId && c.WorkstreamId == candidate.ProjectId && c.Status is not ("Failed" or "Blocked")) ? new(created) : null;
     }
 
     private async Task<bool> RouteDemoFeedbackAsync(DemoConversation journal, PlayerReply response,

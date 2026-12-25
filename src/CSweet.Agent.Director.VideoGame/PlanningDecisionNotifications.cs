@@ -100,9 +100,11 @@ public sealed partial class VideoGameDirectorAgent
         }
         else review = await GeneratePlanningDirectionAsync(decision, state.AcceptedVision.Markdown, plan, board, context, token, resources);
         await VerifyPlanningResourcesAsync(decision, state, resources, context, token);
-        if (review.Change is not null)
+        var ownerQuestion = review.Change is not null ? ChangeRequest(decision, review) : board is null ? null :
+            await PitchBindingQuestionAsync(decision, board, state, context, token);
+        if (ownerQuestion is not null)
         {
-            var escalation = await context.Platform.RequestDecisionAsync(ChangeRequest(decision, review), token);
+            var escalation = await context.Platform.RequestDecisionAsync(ownerQuestion, token);
             if (resources is not null) await RememberPlanningBasisAsync(escalation.Id, resources.Fingerprint, context, token);
             return;
         }
