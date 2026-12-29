@@ -1,4 +1,6 @@
-# Director 0.21.0
+# Director 0.21.1
+
+[Version 0.21.1](releases/0.21.1.md) Bind owner questions to the affected work with SDK 5.76.0. Keep unrelated reminders with the team and preserve completed work when reports are replayed.
 
 [Version 0.21.0](releases/0.21.0.md) · The Director checks the approved pitch inside a production bundle and asks the owner once to correct a duplicate requirement. The Director also verifies a nominated repository deployment against its current development site and completed evaluation.
 

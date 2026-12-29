@@ -2,6 +2,7 @@
   "schemaVersion": 1,
   "packages": {
     "CSweet.Agent.SDK": {
+      "5.76.0": {"commit": "0a1398b14ad84646b5c40ae7be121ca0fe4ae165"},
       "5.68.0": {"commit": "840bc6f60f818f081d406ec15c520fc57dfc89b8"},
       "5.66.0": {"commit": "2c7b55e4f6f52b8d173da2fe1ec2ddeee6deb712"},
       "5.63.0": {"commit": "00198bfaa5b170f1ba4a6838cb5c89cb4b9a69bb"},
@@ -20,6 +21,7 @@
       }
     },
     "CSweet.WorkManagement.Contracts": {
+      "5.32.0": {"commit": "65a05de55966a40314fa61c32405535368cdfed9"},
       "5.27.0": {"commit": "09448a4c34a17f60e7c6fd817a543c8d10e4def4"},
       "5.26.0": {"commit": "a6866f41e80d950aa7c3e066797f2124a0ebfd6a"},
       "5.24.0": {"commit": "80d9845c223b8d6d587b7a28ea8373ca3dd5ebba"},
