@@ -61,13 +61,26 @@ public sealed partial class VideoGameDirectorAgent
         _ => "waiting"
     };
 
-    /// <summary>Answers a tracked-collaboration card from durable state and the session. No model is asked.</summary>
+    /// <summary>Reconcile any legacy owner hold on the original handoff before reporting its state.</summary>
     private async Task<PersonalTodoResult> ReviewTrackedCollaborationAsync(PersonalTodoItem item,
         AgentRuntimeContext context, CancellationToken token)
     {
         if (!TrackedCollaboration.TryGetSessionId(item, out var sessionId))
             return PersonalTodoResult.Blocked("The collaboration reference on this card is invalid.");
         var state = (await ReadStateForTodoAsync(item, context, token)).State;
+        if (sessionId == state.HandoffSessionId)
+        {
+            var handoff = await context.Platform.Communication.ReadCoordinationAsync(sessionId, token);
+            if (handoff.Status == "Blocked" && handoff.FinalSummary?.StartsWith(PitchWaitMarker, StringComparison.Ordinal) == true)
+            {
+                await ReconcilePitchDecisionAsync(state, context, token);
+                handoff = await context.Platform.Communication.ReadCoordinationAsync(sessionId, token);
+                if (handoff.Status == "Blocked")
+                    return PersonalTodoResult.WaitingUntil(DateTimeOffset.UtcNow.AddMinutes(10),
+                        "The draft is saved. I’m waiting for the owner’s direction before we continue planning.");
+            }
+            return HandoffCardResult(handoff, DateTimeOffset.UtcNow);
+        }
         if (sessionId != state.CreativeDesignSessionId)
             return HandoffCardResult(await context.Platform.Communication.ReadCoordinationAsync(sessionId, token),
                 DateTimeOffset.UtcNow);

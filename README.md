@@ -1,4 +1,6 @@
-# Director 0.21.1
+# Director 0.22.0
+
+[Version 0.22.0](releases/0.22.0.md) carries the recorded pitch approval into planning. With Headquarters supporting Work Management Contracts 5.35.0, the Director can withdraw its own unanswered request through the existing decision request grant when the exact approval settles the whole question.
 
 [Version 0.21.1](releases/0.21.1.md) Bind owner questions to the affected work with SDK 5.76.0. Keep unrelated reminders with the team and preserve completed work when reports are replayed.
 
@@ -20,7 +22,7 @@ Marcus can resume a returned staffing revision under the existing manager recove
 
 When Marcus's project identity or baseline document review comes back malformed, he tells the model exactly what was wrong and asks once for a corrected answer. [Release notes](releases/0.15.6.md)
 
-Run `dotnet test -c Release --filter Category=AgentHarness` from the repository root to exercise the Director's review of a Producer pitch. The cases cover an owner decision about licensed audio and rejection of a mismatched brief hash. They use a scripted model and platform through the packed `CSweet.Agent.Testing` host. Standalone restore requires a feed containing both `CSweet.Agent.SDK` and `CSweet.Agent.Testing` 5.68.0. [Pilot measurements](docs/pitch-review-harness-pilot.md) · [Release notes](releases/0.14.3.md)
+Run `dotnet test -c Release --filter Category=AgentHarness` from the repository root to exercise the Director's review of a Producer pitch. The cases cover approved pitch recovery, a licensing choice and a mismatched brief hash. They use a scripted model and platform through the packed `CSweet.Agent.Testing` host. Standalone restore requires `CSweet.Agent.SDK` and `CSweet.Agent.Testing` 5.76.0 and `CSweet.WorkManagement.Contracts` 5.35.0. [Pilot measurements](docs/pitch-review-harness-pilot.md) · [Release notes](releases/0.14.3.md)
 
 # Director 0.14.2
 

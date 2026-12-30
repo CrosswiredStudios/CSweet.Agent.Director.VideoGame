@@ -51,6 +51,8 @@ public sealed partial class VideoGameDirectorAgent
                     A production brief is planning evidence: playable builds, completed playtests and observed
                     implementation evidence are future delivery gates, never prerequisites to staffing.
                     Define their planned acceptance methods without claiming they already exist.
+                    Use the recorded approval above the original pitch text as the current fact. Correct earlier
+                    claims of missing pitch approval. Preserve all separate limits on implementation and spending.
                     Preserve real scope constraints and escalate only a specific decision beyond your authority.
                     When Naomi requests Director resolution, answer the findings and request a revised brief
                     for her independent review; do not accept the disputed draft unchanged. Resolve only business scope,
@@ -90,7 +92,7 @@ public sealed partial class VideoGameDirectorAgent
                     """, new(AgentInteractionModes.Lead, "production-baseline-review",
                         ["approved-scope", "resources", "business-constraints"], ["portfolio-direction"],
                         AgentInteractionResponseContracts.DecisionAndNextDirective) { CounterpartRoleKey = "game-producer" })),
-                new ChatMessage(ChatRole.User, $"Accepted pitch:\n{pitch.Markdown}\nCreative findings:\n{JsonSerializer.Serialize(creative, PitchProtocol.Json)}\nProducer review:\n{JsonSerializer.Serialize(review, PitchProtocol.Json)}\nShared draft:\n{ProductionSources.WorkingBrief(revision.Content)}\nConversation:\n{JsonSerializer.Serialize(request.Transcript.Select(x => new { x.SpeakerOrganizationUserId, x.Content }), PitchProtocol.Json)}")
+                new ChatMessage(ChatRole.User, $"Recorded decision: {ApprovalFact(pitch)}\nOriginal pitch text:\n{pitch.Markdown}\nCreative findings:\n{JsonSerializer.Serialize(creative, PitchProtocol.Json)}\nProducer review:\n{JsonSerializer.Serialize(new { review.Ready, review.Questions, review.Rationale }, PitchProtocol.Json)}\nShared draft:\n{ProductionSources.WorkingBrief(revision.Content)}\nConversation:\n{JsonSerializer.Serialize(request.Transcript.Select(x => new { x.SpeakerOrganizationUserId, x.Content }), PitchProtocol.Json)}")
             ], new AgentModelJsonRequest<DirectorReview>("production brief review")
             {
                 SerializerOptions = PitchProtocol.Json,

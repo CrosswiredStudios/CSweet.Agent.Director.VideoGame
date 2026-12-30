@@ -35,7 +35,7 @@ public sealed partial class VideoGameDirectorAgent : CSweetManagerAgentBase
     ];
 
     public override string AgentId => "com.csweet.video-game-director";
-    public override string Version => "0.21.1";
+    public override string Version => "0.22.0";
 
     protected override AgentConfigurationBuilder Configure(AgentConfigurationBuilder builder) => builder
         .LlmProvider("llmProviderId", "LLM provider", required: true,
@@ -1727,7 +1727,7 @@ public sealed partial class VideoGameDirectorAgent : CSweetManagerAgentBase
                     "Prepare the production brief from the approved pitch and GDD",
                     "Read the accepted pitch and GDD, resolve delivery questions, and prepare a sufficient production brief for staffing. Missing deadlines never block planning; forecasts follow feasibility and estimates. Marcus owns pausing, escalation and decision relay.",
                     ["The Producer has no remaining planning questions", "The shared production brief is accepted by the Video Game Director", "Return video-game.production.game-vision-acknowledgement.v1 only after convergence"],
-                    "Read the linked exact accepted pitch and high-level GDD. Draft the shared production brief, ask me focused questions, and incorporate my answers and edits. Do not propose staffing until you are confident and I accept the exact refined brief. " +
+                    ApprovalFact(acceptedVision) + " Read the linked exact accepted pitch and high-level GDD. Draft the shared production brief, ask me focused questions, and incorporate my answers and edits. Do not propose staffing until you are confident and I accept the exact refined brief. " +
                         CrosswiredStudios.VideoGame.PitchCollaboration.PitchProtocol.BriefInstructions,
                     acceptedVision.ConversationId,
                     acceptedVision.ChatTurnId,

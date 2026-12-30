@@ -8,6 +8,8 @@ namespace CSweet.Agent.Director.VideoGame;
 public sealed partial class VideoGameDirectorAgent
 {
     private const string PitchWaitMarker = "Production brief paused for manager decision";
+    private static AgentCoordinationTurnResult WaitForOwner(Guid decisionId) =>
+        AgentCoordinationTurnResult.Blocked($"{PitchWaitMarker} {decisionId:D}. Keep this draft. I’ll share the owner’s answer before we resume planning.");
     internal sealed record PitchDecisionContext(Guid SessionId, Guid DocumentId, Guid RevisionId,
         string RevisionSha256, Guid ProducerId, string PitchDigest);
 
@@ -28,8 +30,20 @@ public sealed partial class VideoGameDirectorAgent
             var binding = PitchDecision(decision);
             if (binding is null || binding.SessionId != request.SessionId || binding.DocumentId != review.DocumentId ||
                 binding.ProducerId != request.Counterpart.OrganizationUserId || binding.PitchDigest != review.PitchDigest) continue;
+            if (decision.Status == DecisionStatuses.Cancelled && decision.SelectedOptionId is null &&
+                decision.RequestedByOrganizationUserId == request.Self.OrganizationUserId &&
+                binding.RevisionId == review.RevisionId && binding.RevisionSha256 == review.RevisionSha256 &&
+                state.AcceptedVision is { } pitch && request.Transcript.LastOrDefault() is { Disposition: "Blocked" } stopped &&
+                stopped.SpeakerOrganizationUserId == request.Self.OrganizationUserId &&
+                stopped.Content.Contains(decision.Id.ToString("D"), StringComparison.OrdinalIgnoreCase) &&
+                (await context.Platform.ReadOperatingStateAsync<PitchQuestion>(QuestionKey(request.SessionId, pitch, review, decision.Summary), token))?.Payload.OnlyPitchApproval == true)
+            {
+                if (await CurrentApprovalAsync(pitch, context, token) is null)
+                    return AgentCoordinationTurnResult.Blocked("The approved pitch changed. The original draft is retained for review.");
+                return RelayApproval(pitch, review, context);
+            }
             if (decision.Status == DecisionStatuses.Pending)
-                return AgentCoordinationTurnResult.Blocked($"{PitchWaitMarker} {decision.Id:D}. Gabriel, pause brief refinement. I own the escalation and will relay the recorded answer before resuming.");
+                return WaitForOwner(decision.Id);
             if (decision.Status != DecisionStatuses.Decided) continue;
             if (decision.SelectedOptionId == "pause-affected-work")
                 return AgentCoordinationTurnResult.Blocked($"{PitchWaitMarker} {decision.Id:D}: the manager retained the pause. {decision.Rationale}");
@@ -51,6 +65,16 @@ public sealed partial class VideoGameDirectorAgent
         GameDirectorOperatingState state, PitchReview review, string question,
         AgentRuntimeContext context, CancellationToken token)
     {
+        var pitch = state.AcceptedVision!;
+        var evidence = new List<EvidenceReference> { new("artifact", review.DocumentId, review.RevisionId,
+            review.RevisionSha256, PitchProtocol.DocumentType, review.Ready ? "Submitted" : "Draft") };
+        if (await CurrentApprovalAsync(pitch, context, token) is not { } approved)
+            return AgentCoordinationTurnResult.Blocked("The approved pitch changed. The original draft is retained for review.");
+        var assessment = await AssessQuestionAsync(request.SessionId, pitch, review, question, context, token);
+        if (assessment.OnlyPitchApproval == true) return RelayApproval(pitch, review, context);
+        question = $"{assessment.Question}\n\n{assessment.Explanation}";
+        evidence.Add(new("artifact", pitch.ArtifactId, pitch.ArtifactRevisionId, pitch.ArtifactRevisionHash,
+            approved.DocumentType, "Accepted"));
         if (state.WorkstreamId is not { } project || !Guid.TryParse(context.Identity?.ManagerEmployeeId, out _))
             return AgentCoordinationTurnResult.Blocked("The production brief needs an authorized manager decision, but no manager is available. The draft is retained.");
         var binding = new PitchDecisionContext(request.SessionId, review.DocumentId, review.RevisionId,
@@ -61,15 +85,16 @@ public sealed partial class VideoGameDirectorAgent
             .LastOrDefault(x => x.HasValue);
         var decision = await context.Platform.RequestDecisionAsync(new(project, "video-game.management-direction.v1",
             question, "material-strategy-change",
-            [new("provide-direction", "Provide direction", "Supply the specific binding answer in your response."),
-             new("continue-current-plan", "Continue current plan", "Proceed within accepted scope and existing resource authority, using completion forecasts."),
-             new("pause-affected-work", "Keep affected work paused", "Retain this decision dependency while other authorized work continues.")],
-            "continue-current-plan", [new("artifact", review.DocumentId, review.RevisionId, review.RevisionSha256,
-                PitchProtocol.DocumentType, "Draft")], null,
-            "Only the affected brief refinement is paused. Marcus owns the decision and relay to Gabriel.", null,
+            [new("provide-direction", "Give different direction", "Tell me what you want changed before we finish the plan."),
+             new("continue-current-plan", "Keep the approved plan", "We’ll finish the brief using the scope you already approved.")
+                { Impact = "This allows planning only. It does not authorize new spending or hiring." },
+             new("pause-affected-work", "Pause this brief", "We’ll save the draft and wait for your direction.")
+                { Impact = "Other approved work can continue." }],
+            "continue-current-plan", evidence, null,
+            "We need your direction before we can finish the production brief.", null,
             $"pitch-owner:{request.SessionId:N}:{review.RevisionSha256}:{priorAnswer:N}",
             JsonSerializer.SerializeToElement(new { pitchRefinement = binding }, PitchProtocol.Json)), token);
-        return AgentCoordinationTurnResult.Blocked($"{PitchWaitMarker} {decision.Id:D}. Gabriel, pause refinement and retain this exact draft. I have raised the decision to my manager and will relay the answer before resuming.");
+        return WaitForOwner(decision.Id);
     }
 
     internal async Task<bool> ReconcilePitchDecisionAsync(GameDirectorOperatingState state,
@@ -83,10 +108,22 @@ public sealed partial class VideoGameDirectorAgent
         var session = await context.Platform.Communication.ReadCoordinationAsync(sessionId, token);
         if (session.WorkContext?.WorkstreamId != project || session.Initiator.OrganizationUserId.ToString("D") != context.Identity?.EmployeeId ||
             session.Target.OrganizationUserId != state.ProducerEmployeeId) return false;
-        if (bound.Any(x => x.Status == DecisionStatuses.Pending)) return true;
+        var pending = bound.Where(x => x.Status == DecisionStatuses.Pending).ToArray();
+        if (pending.Length > 1) return true;
         var latest = bound.Where(x => x.Status == DecisionStatuses.Decided).OrderByDescending(x => x.UpdatedAt).FirstOrDefault();
+        if (latest?.SelectedOptionId == "pause-affected-work") return true;
+        var retained = pending.SingleOrDefault() ?? bound.Where(x => x.Status == DecisionStatuses.Cancelled &&
+            session.Turns.LastOrDefault()?.Content.Contains(x.Id.ToString("D"), StringComparison.OrdinalIgnoreCase) == true)
+            .OrderByDescending(x => x.UpdatedAt).FirstOrDefault();
+        if (retained is not null && (latest is null || retained.CreatedAt > latest.UpdatedAt))
+        {
+            // A new request already considered the receipt. Reconsider legacy requests only.
+            if (session.Status == "Blocked" && !retained.Evidence.Any(x => x.ResourceId == state.AcceptedVision?.ArtifactId))
+                await RecoverPitchApprovalAsync(state, session, retained, context, token);
+            if (pending.Length != 0 || session.Status == "Blocked") return true;
+        }
+        if (pending.Length != 0) return true;
         if (latest is null) return false;
-        if (latest.SelectedOptionId == "pause-affected-work") return true;
         if (session.Status == "Blocked" && session.FinalSummary?.StartsWith(PitchWaitMarker, StringComparison.Ordinal) == true)
             await context.Platform.Communication.ResumeCoordinationAsync(session.Id, session.Revision,
                 $"Manager decision {latest.Id:D} is recorded. Marcus must read it and relay its authoritative answer to Gabriel.",

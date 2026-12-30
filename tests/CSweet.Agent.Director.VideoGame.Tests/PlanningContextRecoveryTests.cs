@@ -10,7 +10,7 @@ public sealed class PlanningContextRecoveryTests
 {
     private static T Empty<T>() => JsonSerializer.Deserialize<T>("{}")!;
 
-    private sealed class LocalPlanningFactAttribute : FactAttribute
+    internal sealed class LocalPlanningFactAttribute : FactAttribute
     {
         public LocalPlanningFactAttribute()
         {
@@ -20,11 +20,23 @@ public sealed class PlanningContextRecoveryTests
         }
     }
 
+    internal static async Task<JsonElement> RunLocalModelAsync(HttpClient http, JsonElement request, CancellationToken ct)
+    {
+        var endpoint = Environment.GetEnvironmentVariable("CSWEET_REVIEW_MODEL_URL")!.TrimEnd('/') + "/chat/completions";
+        var messages = request.GetProperty("messages").EnumerateArray().Select(m => new {
+            role = m.GetProperty("role").GetString(), content = m.GetProperty("text").GetString() });
+        using var response = await http.PostAsJsonAsync(endpoint, new { model = Environment.GetEnvironmentVariable("CSWEET_REVIEW_MODEL"),
+            messages, temperature = 0, max_tokens = 4096 }, ct);
+        response.EnsureSuccessStatusCode();
+        var body = await response.Content.ReadFromJsonAsync<JsonElement>(ct);
+        var choice = body.GetProperty("choices")[0];
+        return JsonSerializer.SerializeToElement(new { role = "assistant", text = choice.GetProperty("message").GetProperty("content").GetString(), finishReason = choice.GetProperty("finish_reason").GetString() });
+    }
+
     [LocalPlanningFact, Trait("Category", "LocalInference")]
     public async Task Local_model_routes_two_paraphrased_handoffs_without_owner_approval()
     {
         using var http = new HttpClient { Timeout = TimeSpan.FromMinutes(4) };
-        var endpoint = Environment.GetEnvironmentVariable("CSWEET_REVIEW_MODEL_URL")!.TrimEnd('/') + "/chat/completions";
         foreach (var question in new[] {
             "Gabriel can own the internal package label. Who should estimate the distinct catch feedback so we keep the approved scope?",
             "We need owners for the run instructions and catch cue. Adrian estimated 13 points; the calendar is unknown and zero was a placeholder. What should delivery and engineering do next?"
@@ -37,16 +49,8 @@ public sealed class PlanningContextRecoveryTests
                 Summary = question, Options = question.StartsWith("Gabriel") ? options : options.Reverse().ToArray(), RecommendedOptionId = "coordinate", TypeData = null };
             f.Decisions[f.Decision.Id] = f.Decision;
             f.RegisterDiscovery();
-            f.Runtime.RegisterCapability<JsonElement, JsonElement>(PlatformCapabilities.LlmChatStream, async (request, ct) => {
-                var messages = request.GetProperty("messages").EnumerateArray().Select(m => new {
-                    role = m.GetProperty("role").GetString(), content = m.GetProperty("text").GetString() });
-                using var response = await http.PostAsJsonAsync(endpoint, new { model = Environment.GetEnvironmentVariable("CSWEET_REVIEW_MODEL"),
-                    messages, temperature = 0, max_tokens = 4096 }, ct);
-                response.EnsureSuccessStatusCode();
-                var body = await response.Content.ReadFromJsonAsync<JsonElement>(ct);
-                var choice = body.GetProperty("choices")[0];
-                return JsonSerializer.SerializeToElement(new { role = "assistant", text = choice.GetProperty("message").GetProperty("content").GetString(), finishReason = choice.GetProperty("finish_reason").GetString() });
-            });
+            f.Runtime.RegisterCapability<JsonElement, JsonElement>(PlatformCapabilities.LlmChatStream,
+                (request, ct) => RunLocalModelAsync(http, request, ct));
             await DeliverPlanningTwiceAsync(f);
             Assert.Equal(0, f.Requests);
             Assert.Equal(1, f.Decides);
