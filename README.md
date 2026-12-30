@@ -1,4 +1,6 @@
-# Director 0.22.0
+# Director 0.23.0
+
+[Version 0.23.0](releases/0.23.0.md) uses SDK 5.80.0 for shared ticket discussions and recovery within existing permissions.
 
 [Version 0.22.0](releases/0.22.0.md) carries the recorded pitch approval into planning. With Headquarters supporting Work Management Contracts 5.35.0, the Director can withdraw its own unanswered request through the existing decision request grant when the exact approval settles the whole question.
 
